@@ -1,0 +1,86 @@
+/*
+ * mesh-kit theme: the PowerShell Academy palette, shared by PrintOptimizer
+ * and MeshPainter. Light mode in parchment tones, dark mode in near-black,
+ * dark gray and brushed steel, clay as the accent. No blue anywhere.
+ * Follows the system setting; <html data-theme="light|dark"> overrides it.
+ */
+:root {
+  --bg: #f4efe4;
+  --panel: #fbf8f2;
+  --raised: #efe8da;
+  --text: #29261f;
+  --muted: #6c6455;
+  --border: #ddd4c2;
+  --accent: #a24e33;
+  --accent-ink: #ffffff;
+  --accent-soft: #f1e2d8;
+  --steel: #66717a;
+  --steel-from: #8d9296;
+  --steel-to: #b9bec2;
+  --header: #ebe3d3;
+  --header-ink: #29261f;
+  --viewport: #ece5d6;
+  --grid: #d3c8b2;
+  --model: #b8b2a6;
+  --ok: #426a2f;
+  --ok-soft: #e3ebd6;
+  --wip: #8f5a12;
+  --wip-soft: #f5e6c6;
+  --warn: #b4501f;
+  --warn-soft: #f6dccd;
+  --overlay: rgba(41, 38, 31, .55);
+  --radius: 10px;
+  --shadow: 0 1px 2px rgba(60, 45, 20, .06), 0 1px 3px rgba(60, 45, 20, .08);
+  --mono: "Cascadia Mono", "Cascadia Code", Consolas, "Courier New", monospace;
+  --sans: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) {
+    --bg: #151514; --panel: #1e1e1c; --raised: #282826; --text: #ece9e2; --muted: #a8a7a1; --border: #363633;
+    --accent: #d97757; --accent-ink: #1a1310; --accent-soft: #3a2820; --steel: #9aa3ab;
+    --steel-from: #6f767c; --steel-to: #b4bbc1;
+    --header: #0f0f0e; --header-ink: #ece9e2; --viewport: #121211; --grid: #2c2c2a; --model: #8f9499;
+    --ok: #93c078; --ok-soft: #223020; --wip: #e3b25e; --wip-soft: #3a2f18; --warn: #e08a5a; --warn-soft: #3a241a;
+    --overlay: rgba(0, 0, 0, .65); --shadow: none; color-scheme: dark;
+  }
+}
+:root[data-theme=dark] {
+  --bg: #151514; --panel: #1e1e1c; --raised: #282826; --text: #ece9e2; --muted: #a8a7a1; --border: #363633;
+  --accent: #d97757; --accent-ink: #1a1310; --accent-soft: #3a2820; --steel: #9aa3ab;
+  --steel-from: #6f767c; --steel-to: #b4bbc1;
+  --header: #0f0f0e; --header-ink: #ece9e2; --viewport: #121211; --grid: #2c2c2a; --model: #8f9499;
+  --ok: #93c078; --ok-soft: #223020; --wip: #e3b25e; --wip-soft: #3a2f18; --warn: #e08a5a; --warn-soft: #3a241a;
+  --overlay: rgba(0, 0, 0, .65); --shadow: none; color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(--sans); }
+a { color: var(--accent); }
+h1, h2, h3 { line-height: 1.25; }
+code, kbd { font-family: var(--mono); font-size: .92em; }
+
+.mk-btn {
+  display: inline-flex; align-items: center; gap: .4em;
+  padding: .45em .9em; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--raised); color: var(--text); font: inherit; cursor: pointer;
+}
+.mk-btn:hover:not(:disabled) { border-color: var(--steel); }
+.mk-btn:disabled { opacity: .5; cursor: default; }
+.mk-btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.mk-btn.steel {
+  background: linear-gradient(180deg, var(--steel-to), var(--steel-from));
+  color: #151514; border-color: var(--steel-from);
+}
+.mk-btn:focus-visible, .mk-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mk-input {
+  padding: .35em .5em; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--panel); color: var(--text); font: inherit;
+}
+.mk-panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+.mk-muted { color: var(--muted); }
+.mk-chip { display: inline-block; padding: .05em .55em; border-radius: 999px; font-size: .85em; border: 1px solid var(--border); }
+.mk-chip.ok { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
+.mk-chip.wip { background: var(--wip-soft); color: var(--wip); border-color: transparent; }
+.mk-chip.warn { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
