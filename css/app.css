@@ -1,4 +1,5 @@
 /* PrintOptimizer layout. Colors come from mesh-kit's theme.css. */
+[hidden] { display: none !important; }
 body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow: hidden; }
 
 .topbar {
@@ -42,6 +43,8 @@ body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow
 .stage.dragging { outline: 3px dashed var(--accent); outline-offset: -8px; }
 .viewport { position: absolute; inset: 0; }
 .viewport canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.plate-bar { position: absolute; top: .6rem; right: .6rem; display: flex; align-items: center; gap: .4rem; padding: .25rem .5rem; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; font-size: .88rem; box-shadow: var(--shadow); }
+.plate-bar select { max-width: 220px; }
 .view-bar { position: absolute; top: .6rem; left: .6rem; display: flex; gap: 0; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; box-shadow: var(--shadow); }
 .seg { background: none; border: none; border-right: 1px solid var(--border); padding: .35rem .75rem; color: var(--text); font: inherit; font-size: .88rem; cursor: pointer; }
 .seg:last-child { border-right: none; }
@@ -50,7 +53,7 @@ body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow
 .legend { position: absolute; left: .6rem; bottom: .6rem; display: flex; gap: .9rem; flex-wrap: wrap; padding: .35rem .7rem; font-size: .82rem; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
 .sw { display: inline-block; width: .8rem; height: .8rem; border-radius: 3px; margin-right: .35rem; vertical-align: -1px; }
 .sw.over { background: var(--warn); } .sw.near { background: var(--wip); } .sw.ok { background: var(--ok); } .sw.bed { background: var(--steel); }
-.pick-hint { position: absolute; top: .6rem; right: .6rem; padding: .4rem .7rem; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-size: .88rem; }
+.pick-hint { position: absolute; top: 3.4rem; right: .6rem; padding: .4rem .7rem; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-size: .88rem; }
 .empty { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .empty-card { pointer-events: auto; text-align: center; padding: 1.4rem 1.6rem; max-width: 360px; }
 .empty-card h2 { margin: 0 0 .3rem; }

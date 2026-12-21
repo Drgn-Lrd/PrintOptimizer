@@ -125,7 +125,7 @@ export class Viewer {
   frameModel() {
     this.scene.updateMatrixWorld(true);
     const box = new THREE.Box3();
-    for (const m of this.meshes) box.expandByObject(m);
+    for (const m of this.meshes) if (m.visible) box.expandByObject(m);
     if (box.isEmpty()) return this.frameBed();
     const c = box.getCenter(new THREE.Vector3());
     const r = Math.max(10, box.getSize(new THREE.Vector3()).length() / 2);
@@ -197,6 +197,15 @@ export class Viewer {
   }
 
   /**
+   * @param {number} i
+   * @param {boolean} on
+   */
+  setVisible(i, on) {
+    const mesh = this.meshes[i];
+    if (mesh) mesh.visible = on;
+  }
+
+  /**
    * Set face colors for one object: rgb (0..1) per face, packed.
    * @param {number} i
    * @param {Float32Array} faceRgb
@@ -256,7 +265,7 @@ export class Viewer {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.camera);
-    const hits = this.raycaster.intersectObjects(this.meshes, false);
+    const hits = this.raycaster.intersectObjects(this.meshes.filter((m) => m.visible), false);
     const hit = hits[0];
     if (!hit || hit.faceIndex == null) {
       this.highlight.visible = false;

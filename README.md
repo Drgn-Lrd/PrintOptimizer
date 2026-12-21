@@ -11,6 +11,7 @@ endorsed by Slant 3D.
 
 - Opens STL and 3MF files, including OrcaSlicer, Snapmaker Orca, Bambu Studio and PrusaSlicer projects with paint.
 - Shows the model on your printer's bed (Snapmaker U1 by default) with an overhang heat map.
+- Multi-plate projects from Orca, Snapmaker Orca and Bambu Studio open one plate at a time, with a plate picker.
 - Printer profile: bed size, nozzle, layer height, overhang limit, longest bridge, material.
 - Orientation: click the face that goes on the bed, turn the part 90°, or ask for suggestions ranked by
   overhang, bed contact and height.

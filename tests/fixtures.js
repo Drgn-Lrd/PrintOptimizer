@@ -81,3 +81,59 @@ ${tris}</triangles></mesh>
   };
   return zipSync(files);
 }
+
+/**
+ * Two-plate Orca / Bambu style project on a 270 mm bed: object 2 on plate 1,
+ * objects 4 and 6 on plate 2, which the slicers place 324 mm to the right.
+ */
+export function twoPlate3mf() {
+  const obj = (/** @type {number} */ id, /** @type {number} */ x, /** @type {number} */ y) => {
+    const { positions, indices } = boxMesh(20, 10, 5);
+    let v = '';
+    for (let i = 0; i < positions.length; i += 3) v += `<vertex x="${positions[i]}" y="${positions[i + 1]}" z="${positions[i + 2]}"/>`;
+    let t = '';
+    for (let f = 0; f < indices.length / 3; f++) t += `<triangle v1="${indices[f * 3]}" v2="${indices[f * 3 + 1]}" v3="${indices[f * 3 + 2]}"/>`;
+    return { xml: `<object id="${id}" type="model"><mesh><vertices>${v}</vertices><triangles>${t}</triangles></mesh></object>`, item: `<item objectid="${id}" transform="1 0 0 0 1 0 0 0 1 ${x} ${y} 0" printable="1"/>` };
+  };
+  const a = obj(2, 100, 100), b = obj(4, 324 + 50, 60), c = obj(6, 324 + 150, 200);
+  const root = `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+ <resources>${a.xml}${b.xml}${c.xml}</resources>
+ <build>${a.item}${b.item}${c.item}</build>
+</model>`;
+  const settings = `<?xml version="1.0" encoding="UTF-8"?>
+<config>
+  <object id="2"><metadata key="name" value="Box A"/><metadata key="extruder" value="1"/></object>
+  <object id="4"><metadata key="name" value="Box B"/><metadata key="extruder" value="2"/></object>
+  <object id="6"><metadata key="name" value="Box C"/><metadata key="extruder" value="1"/></object>
+  <plate>
+    <metadata key="plater_id" value="1"/>
+    <metadata key="plater_name" value="Bases"/>
+    <metadata key="locked" value="false"/>
+    <model_instance>
+      <metadata key="object_id" value="2"/>
+      <metadata key="instance_id" value="0"/>
+      <metadata key="identify_id" value="101"/>
+    </model_instance>
+  </plate>
+  <plate>
+    <metadata key="plater_id" value="2"/>
+    <metadata key="plater_name" value=""/>
+    <model_instance>
+      <metadata key="object_id" value="4"/>
+      <metadata key="instance_id" value="0"/>
+    </model_instance>
+    <model_instance>
+      <metadata key="object_id" value="6"/>
+      <metadata key="instance_id" value="0"/>
+    </model_instance>
+  </plate>
+</config>`;
+  return zipSync({
+    '[Content_Types].xml': enc.encode('<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>'),
+    '_rels/.rels': enc.encode('<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'),
+    '3D/3dmodel.model': enc.encode(root),
+    'Metadata/model_settings.config': enc.encode(settings),
+    'Metadata/project_settings.config': enc.encode(JSON.stringify({ printable_area: ['0x0', '270x0', '270x270', '0x270'], filament_colour: ['#F2EFE6', '#A24E33'] })),
+  });
+}

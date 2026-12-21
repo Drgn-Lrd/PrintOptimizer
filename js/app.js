@@ -18,12 +18,23 @@ import { loadModel } from '../vendor/mesh-kit/src/model-loader.js';
 import { blobSource } from '../vendor/mesh-kit/src/byte-source.js';
 import { saveBlob } from '../vendor/mesh-kit/src/save-file.js';
 import { SUBDIV } from '../vendor/mesh-kit/src/model-data.js';
+import { plateShift } from '../vendor/mesh-kit/src/plates.js';
+import { mul12, translation12 } from '../vendor/mesh-kit/src/transform.js';
 
 /** @typedef {import('../vendor/mesh-kit/src/model-data.js').ModelData} ModelData */
 /** @typedef {import('../vendor/mesh-kit/src/overhang.js').OverhangResult} OverhangResult */
 /** @typedef {import('../vendor/mesh-kit/src/orientation.js').OrientationCandidate} OrientationCandidate */
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.1.1';
+
+/**
+ * @typedef {object} PlateView
+ * @property {string} label
+ * @property {number[]} objects
+ * @property {number} dx shift that puts this plate's objects on the bed
+ * @property {number} dy
+ * @property {boolean} fromGrid true when the slicer's plate grid placed it exactly
+ */
 
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
@@ -35,8 +46,13 @@ const state = {
   file: null,
   /** @type {Placement | null} */
   placement: null,
-  /** @type {OverhangResult | null} */
+  /** @type {{ cls: Uint8Array, area: { up: number, mild: number, near: number, over: number, bed: number } } | null} */
   overhang: null,
+  /** @type {PlateView[]} */
+  plates: [],
+  plate: 0,
+  /** @type {number[]} plate index of each object */
+  plateOf: [],
   openEdges: 0,
   /** @type {'overhang' | 'paint' | 'plain'} */
   view: 'overhang',
@@ -131,28 +147,111 @@ function showModel(model, file) {
   state.picking = false;
   state.view = model.stats.paintedFaces > 0 || model.parts.some((p) => p.extruder > 1) ? 'paint' : 'overhang';
   state.placement = new Placement(model, { bedX: state.profile.bedX, bedY: state.profile.bedY });
+  buildPlates();
   const nb = buildNeighbors(model.indices, buildVertexFaces(model.indices, model.positions.length / 3));
   let open = 0;
   for (let i = 0; i < nb.length; i++) if (nb[i] < 0) open++;
   state.openEdges = open;
   viewer.setModel(model, state.placement.ranges);
-  state.placement.mats.forEach((m, i) => viewer.setObjectMatrix(i, m));
   $('empty').hidden = true;
   document.body.classList.add('has-model');
   refresh();
   viewer.frameModel();
 }
 
+// ---------- plates ----------
+
+/**
+ * Group objects by build plate (one plate for an STL or a plain 3MF) and work
+ * out the shift that puts each plate on the bed.
+ */
+function buildPlates() {
+  const m = /** @type {ModelData} */ (state.model);
+  const pl = /** @type {Placement} */ (state.placement);
+  const fileBed = m.bed ?? { x: state.profile.bedX, y: state.profile.bedY };
+  const groups = m.plates && m.plates.length ? m.plates : [{ id: 1, name: '', objects: m.objects.map((_, i) => i) }];
+  const real = groups.filter((g) => g.id > 0).length;
+  state.plates = groups
+    .filter((g) => g.objects.length > 0)
+    .map((g) => {
+      const min = [Infinity, Infinity, Infinity];
+      const max = [-Infinity, -Infinity, -Infinity];
+      for (const i of g.objects) {
+        const b = pl.bounds(i);
+        for (let k = 0; k < 3; k++) {
+          min[k] = Math.min(min[k], b.min[k]);
+          max[k] = Math.max(max[k], b.max[k]);
+        }
+      }
+      const index = groups.indexOf(g);
+      // Objects on no plate are centered on the bed; plates follow the slicer's grid.
+      const shift =
+        g.id > 0
+          ? plateShift(index, real, fileBed, { min, max })
+          : { dx: state.profile.bedX / 2 - (min[0] + max[0]) / 2, dy: state.profile.bedY / 2 - (min[1] + max[1]) / 2, fromGrid: false };
+      const label = g.id === 0 ? g.name : `Plate ${g.id}${g.name ? ': ' + g.name : ''}`;
+      return { label, objects: g.objects.slice(), dx: shift.dx, dy: shift.dy, fromGrid: shift.fromGrid };
+    });
+  state.plateOf = m.objects.map(() => 0);
+  state.plates.forEach((p, pi) => {
+    for (const i of p.objects) state.plateOf[i] = pi;
+  });
+  state.plate = 0;
+  state.object = state.plates[0]?.objects[0] ?? 0;
+}
+
+/** @param {number} i object @returns {number[]} placement plus the plate shift, for display */
+function displayMat(i) {
+  const pl = /** @type {Placement} */ (state.placement);
+  const p = state.plates[state.plateOf[i]];
+  return p ? mul12(pl.mats[i], translation12(p.dx, p.dy, 0)) : pl.mats[i];
+}
+
+function renderPlates() {
+  const bar = $('plate-bar');
+  bar.hidden = state.plates.length < 2;
+  const sel = /** @type {HTMLSelectElement} */ ($('plate-select'));
+  sel.innerHTML = state.plates
+    .map((p, i) => `<option value="${i}" ${i === state.plate ? 'selected' : ''}>${esc(p.label)} (${p.objects.length} object${p.objects.length === 1 ? '' : 's'})</option>`)
+    .join('');
+}
+
 // ---------- analysis and drawing ----------
+
+/**
+ * Overhang classes for every face, with each object judged against its own
+ * bed contact, and areas summed for the plate on show.
+ * @param {Float32Array} world
+ */
+function analyze(world) {
+  const m = /** @type {ModelData} */ (state.model);
+  const pl = /** @type {Placement} */ (state.placement);
+  const cls = new Uint8Array(m.indices.length / 3);
+  const area = { up: 0, mild: 0, near: 0, over: 0, bed: 0 };
+  pl.ranges.forEach((r, i) => {
+    const pos = world.subarray(r.v0 * 3, r.v1 * 3);
+    const src = m.indices.subarray(r.f0 * 3, r.f1 * 3);
+    const idx = new Uint32Array(src.length);
+    for (let k = 0; k < src.length; k++) idx[k] = src[k] - r.v0;
+    const res = analyzeOverhangs(pos, idx, { limit: state.profile.overhang });
+    cls.set(res.cls, r.f0);
+    if (state.plateOf[i] === state.plate) for (const k of /** @type {const} */ (['up', 'mild', 'near', 'over', 'bed'])) area[k] += res.area[k];
+  });
+  state.overhang = { cls, area };
+}
 
 function refresh() {
   const m = state.model;
   const pl = state.placement;
   if (!m || !pl) return;
   const world = pl.worldPositions();
-  state.overhang = analyzeOverhangs(world, m.indices, { limit: state.profile.overhang });
-  pl.mats.forEach((mat, i) => viewer.setObjectMatrix(i, mat));
+  analyze(world);
+  pl.mats.forEach((_, i) => {
+    viewer.setObjectMatrix(i, displayMat(i));
+    viewer.setVisible(i, state.plateOf[i] === state.plate);
+  });
   recolor();
+  renderPlates();
   renderFindings(world);
   renderOrientation();
   renderViewButtons();
@@ -177,21 +276,32 @@ function renderFindings(world) {
   const m = /** @type {ModelData} */ (state.model);
   const o = /** @type {OverhangResult} */ (state.overhang);
   const p = state.profile;
+  const plate = state.plates[state.plate];
+  const pl = /** @type {Placement} */ (state.placement);
   const min = [Infinity, Infinity, Infinity];
   const max = [-Infinity, -Infinity, -Infinity];
-  for (let i = 0; i < world.length; i += 3) {
-    for (let k = 0; k < 3; k++) {
-      const v = world[i + k];
-      if (v < min[k]) min[k] = v;
-      if (v > max[k]) max[k] = v;
+  let faces = 0;
+  for (const i of plate.objects) {
+    const r = pl.ranges[i];
+    faces += r.f1 - r.f0;
+    for (let v = r.v0 * 3; v < r.v1 * 3; v += 3) {
+      for (let k = 0; k < 3; k++) {
+        const val = world[v + k] + (k === 0 ? plate.dx : k === 1 ? plate.dy : 0);
+        if (val < min[k]) min[k] = val;
+        if (val > max[k]) max[k] = val;
+      }
     }
   }
   const size = [0, 1, 2].map((k) => max[k] - min[k]);
-  const fits = size[0] <= p.bedX && size[1] <= p.bedY && size[2] <= p.bedZ;
+  const fitsSize = size[0] <= p.bedX + 0.5 && size[1] <= p.bedY + 0.5 && size[2] <= p.bedZ + 0.5;
+  const fitsPlace = min[0] >= -0.5 && min[1] >= -0.5 && max[0] <= p.bedX + 0.5 && max[1] <= p.bedY + 0.5;
+  const fits = fitsSize && (fitsPlace || !plate.fromGrid);
   const painted = m.stats.paintedFaces;
+  const multi = state.plates.length > 1;
 
   $('model-name').textContent = m.name;
-  $('model-meta').textContent = `${m.format.toUpperCase()} · ${m.stats.faces.toLocaleString('en-US')} triangles · ${m.objects.length} object${m.objects.length === 1 ? '' : 's'} · ${size.map((s) => fmt(s)).join(' × ')} mm`;
+  $('model-meta').textContent =
+    `${m.format.toUpperCase()} · ${multi ? `${state.plates.length} plates · showing ${plate.label} · ` : ''}${faces.toLocaleString('en-US')} triangles · ${plate.objects.length} object${plate.objects.length === 1 ? '' : 's'} · ${size.map((s) => fmt(s)).join(' × ')} mm`;
 
   /** @type {{ kind: 'ok' | 'wip' | 'warn', title: string, value: string, detail: string, action?: string }[]} */
   const items = [];
@@ -220,8 +330,12 @@ function renderFindings(world) {
   items.push({
     kind: fits ? 'ok' : 'warn',
     title: `Fits the ${p.printer}`,
-    value: fits ? 'Yes' : 'Too big',
-    detail: `Model ${size.map((s) => fmt(s)).join(' × ')} mm, bed ${p.bedX} × ${p.bedY} × ${p.bedZ} mm.`,
+    value: fits ? 'Yes' : fitsSize ? 'Off the edge' : 'Too big',
+    detail: fits
+      ? `${multi ? 'This plate' : 'The model'} takes ${size.map((s) => fmt(s)).join(' × ')} mm of the ${p.bedX} × ${p.bedY} × ${p.bedZ} mm bed.`
+      : fitsSize
+        ? `Something on ${multi ? 'this plate' : 'the bed'} hangs past the edge of the ${p.bedX} × ${p.bedY} mm bed. Move it in the slicer.`
+        : `${multi ? 'This plate' : 'The model'} needs ${size.map((s) => fmt(s)).join(' × ')} mm; the bed is ${p.bedX} × ${p.bedY} × ${p.bedZ} mm.`,
   });
   if (m.format === '3mf') {
     items.push({
@@ -259,8 +373,9 @@ function renderOrientation() {
   const pl = state.placement;
   if (!m || !pl) return;
   const sel = /** @type {HTMLSelectElement} */ ($('object-select'));
-  $('object-row').hidden = m.objects.length < 2;
-  sel.innerHTML = m.objects.map((o, i) => `<option value="${i}" ${i === state.object ? 'selected' : ''}>${esc(o.name)}</option>`).join('');
+  const onPlate = state.plates[state.plate]?.objects ?? [];
+  $('object-row').hidden = onPlate.length < 2;
+  sel.innerHTML = onPlate.map((i) => `<option value="${i}" ${i === state.object ? 'selected' : ''}>${esc(m.objects[i].name)}</option>`).join('');
   $('btn-pick').setAttribute('aria-pressed', String(state.picking));
   $('pick-hint').hidden = !state.picking;
   viewer.setPickCursor(state.picking);
@@ -366,7 +481,7 @@ async function verify(blob) {
   setProgress('Checking the export', 0, 1);
   const back = await loadModel(blobSource(blob), 'check.3mf');
   if (back.indices.length !== m.indices.length) return 'Check: the triangle count changed, so look it over in the slicer.';
-  const world = pl.worldPositions();
+  const world = pl.exportPositions();
   let worst = 0;
   for (let i = 0; i < world.length && i < back.positions.length; i++) worst = Math.max(worst, Math.abs(world[i] - back.positions[i]));
   let paint = 0;
@@ -491,6 +606,15 @@ $('findings').addEventListener('click', (e) => {
   renderViewButtons();
 });
 
+$('plate-select').addEventListener('change', (e) => {
+  state.plate = Number(/** @type {HTMLSelectElement} */ (e.target).value) || 0;
+  state.object = state.plates[state.plate]?.objects[0] ?? 0;
+  state.suggestions = [];
+  state.picking = false;
+  viewer.hideHighlight();
+  refresh();
+  viewer.frameModel();
+});
 $('object-select').addEventListener('change', (e) => {
   state.object = Number(/** @type {HTMLSelectElement} */ (e.target).value) || 0;
   state.suggestions = [];

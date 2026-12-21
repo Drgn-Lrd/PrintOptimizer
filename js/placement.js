@@ -70,6 +70,13 @@ export class Placement {
     this.ranges = objectRanges(model);
     /** @type {Mat12[]} */
     this.mats = this.ranges.map(() => [...IDENTITY12]);
+    if (model.format === '3mf') {
+      // Slicers set every object down on the bed when they open a project, so do the same here.
+      this.ranges.forEach((r, i) => {
+        const b = boundsOf(model.positions, r, IDENTITY12);
+        if (Math.abs(b.min[2]) > 1e-4) this.mats[i] = translation12(0, 0, -b.min[2]);
+      });
+    }
     if (model.format === 'stl') {
       // An STL has no placement of its own: center it on the bed and set it down.
       this.ranges.forEach((r, i) => {
@@ -163,6 +170,20 @@ export class Placement {
     const out = new Float32Array(this.model.positions.length);
     this.ranges.forEach((r, i) => {
       out.set(transformPositions(this.mats[i], this.model.positions, r.v0, r.v1), r.v0 * 3);
+    });
+    return out;
+  }
+
+  /**
+   * Positions as a 3MF export will hold them: objects that weren't turned keep
+   * the file's own placement, so a 3MF that wasn't changed comes back as it was.
+   * @returns {Float32Array}
+   */
+  exportPositions() {
+    if (this.model.format !== '3mf') return this.worldPositions();
+    const out = new Float32Array(this.model.positions);
+    this.ranges.forEach((r, i) => {
+      if (this.changed(i)) out.set(transformPositions(this.mats[i], this.model.positions, r.v0, r.v1), r.v0 * 3);
     });
     return out;
   }

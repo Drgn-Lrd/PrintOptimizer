@@ -10,7 +10,8 @@ import { write3mf } from '../vendor/mesh-kit/src/threemf-writer.js';
 import { analyzeOverhangs } from '../vendor/mesh-kit/src/overhang.js';
 import { Placement } from '../js/placement.js';
 import { makeSample } from '../js/sample.js';
-import { boxMesh, orcaStyle3mf } from './fixtures.js';
+import { boxMesh, orcaStyle3mf, twoPlate3mf } from './fixtures.js';
+import { plateShift } from '../vendor/mesh-kit/src/plates.js';
 
 let failed = 0, passed = 0;
 async function test(/** @type {string} */ name, /** @type {() => unknown} */ fn) {
@@ -95,6 +96,35 @@ await test('STL to 3MF export reads back with the same positions', async () => {
   let worst = 0;
   for (let i = 0; i < world.length; i++) worst = Math.max(worst, Math.abs(world[i] - back.positions[i]));
   assert(worst < 1e-3, 'worst ' + worst);
+});
+
+
+await test('two-plate 3MF: each plate lands on the bed, untouched export reads back the same', async () => {
+  const bytes = twoPlate3mf();
+  const m = await loadModel(src(bytes), 'plates.3mf');
+  const pl = new Placement(m, BED);
+  assert(m.plates && m.plates.length === 2, 'plates');
+  const p2 = m.plates[1];
+  const min = [Infinity, Infinity], max = [-Infinity, -Infinity];
+  for (const i of p2.objects) { const b = pl.bounds(i); for (let k = 0; k < 2; k++) { min[k] = Math.min(min[k], b.min[k]); max[k] = Math.max(max[k], b.max[k]); } }
+  const sh = plateShift(1, 2, m.bed ?? { x: 270, y: 270 }, { min, max });
+  assert(sh.fromGrid && min[0] + sh.dx >= 0 && max[0] + sh.dx <= 270, 'plate 2 on the bed ' + JSON.stringify(sh));
+  const out = writePackageWithTransforms(openPackage(bytes), pl.buildTransforms());
+  const back = await loadModel(src(out), 'o.3mf');
+  const exp = pl.exportPositions();
+  let worst = 0;
+  for (let i = 0; i < exp.length; i++) worst = Math.max(worst, Math.abs(exp[i] - back.positions[i]));
+  assert(worst < 1e-4 && back.plates?.length === 2, 'unchanged ' + worst);
+  pl.turn(2, [1, 0, 0], 90);
+  const out2 = writePackageWithTransforms(openPackage(bytes), pl.buildTransforms());
+  const back2 = await loadModel(src(out2), 'o2.3mf');
+  const exp2 = pl.exportPositions();
+  worst = 0;
+  for (let i = 0; i < exp2.length; i++) worst = Math.max(worst, Math.abs(exp2[i] - back2.positions[i]));
+  assert(worst < 1e-3, 'turned object matches ' + worst);
+  assert(back2.plates?.[1].objects.join() === '1,2', 'still on plate 2');
+  const b = pl.bounds(2);
+  assert(b.min[0] > 324 && b.max[0] < 324 + 270, 'turned object stays on plate 2 ' + b.min[0]);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

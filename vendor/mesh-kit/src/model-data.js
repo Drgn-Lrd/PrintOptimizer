@@ -27,6 +27,7 @@ export const MAX_FILAMENTS = 16;
  * @property {number} partCount
  * @property {number} [buildItem] 3MF only: index of the <build><item> this object came from
  * @property {number[]} [transform] 3MF only: that item's transform, 12 values in file order
+ * @property {number} [objectId] 3MF only: the build item's object id
  */
 
 /**
@@ -42,6 +43,15 @@ export const MAX_FILAMENTS = 16;
  * @property {string[]} filamentColors filament colours found in the file's project settings, '#RRGGBB'
  * @property {string[]} warnings
  * @property {LoadStats} stats
+ * @property {PlateInfo[]} [plates] 3MF projects with build plates (Orca, Snapmaker Orca, Bambu Studio)
+ * @property {{ x: number, y: number }} [bed] bed size from the project's printable area
+ */
+
+/**
+ * @typedef {object} PlateInfo
+ * @property {number} id plate number as the slicer shows it (1-based); 0 for objects on no plate
+ * @property {string} name
+ * @property {number[]} objects object indices on this plate
  */
 
 /**

@@ -313,6 +313,53 @@ function parseSettings(text, into) {
 }
 
 /**
+ * Build plates from an Orca / Bambu model_settings.config: each <plate> lists
+ * the objects on it by build-object id.
+ * @param {string} text
+ * @returns {{ id: number, name: string, objectIds: number[] }[]}
+ */
+export function parsePlates(text) {
+  /** @type {{ id: number, name: string, objectIds: number[] }[]} */
+  const plates = [];
+  for (const m of text.matchAll(/<plate>([\s\S]*?)<\/plate>/g)) {
+    const body = m[1];
+    const meta = (/** @type {string} */ key) => {
+      const r = new RegExp(`<metadata\\s+key="${key}"\\s+value="([^"]*)"`).exec(body);
+      return r ? r[1] : '';
+    };
+    /** @type {number[]} */
+    const objectIds = [];
+    for (const inst of body.matchAll(/<model_instance>([\s\S]*?)<\/model_instance>/g)) {
+      const r = /<metadata\s+key="object_id"\s+value="(\d+)"/.exec(inst[1]);
+      if (r && !objectIds.includes(Number(r[1]))) objectIds.push(Number(r[1]));
+    }
+    const id = Number(meta('plater_id')) || plates.length + 1;
+    plates.push({ id, name: meta('plater_name'), objectIds });
+  }
+  plates.sort((a, b) => a.id - b.id);
+  return plates;
+}
+
+/**
+ * Bed size from the project's printable_area ("0x0", "270x0", "270x270", "0x270").
+ * @param {string | null} projectJson
+ * @returns {{ x: number, y: number } | null}
+ */
+function parseBed(projectJson) {
+  if (!projectJson) return null;
+  try {
+    const area = JSON.parse(projectJson).printable_area;
+    if (!Array.isArray(area) || area.length < 3) return null;
+    const pts = area.map((/** @type {string} */ p) => String(p).split('x').map(Number));
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    const x = Math.max(...xs) - Math.min(...xs), y = Math.max(...ys) - Math.min(...ys);
+    return x > 0 && y > 0 ? { x, y } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * @param {string | null} projectJson
  * @param {string | null} prusaIni
  * @returns {string[]}
@@ -391,11 +438,15 @@ export async function read3mf(src, name, onProgress) {
 
   // Slicer settings
   const settings = new Map();
+  /** @type {string | null} */
+  let modelSettingsText = null;
   for (const p of ['Metadata/model_settings.config', 'Metadata/Slic3r_PE_model.config']) {
     const e = findEntry(entries, p);
     if (e) {
       try {
-        parseSettings(await readEntryText(src, e), settings);
+        const text = await readEntryText(src, e);
+        if (p === 'Metadata/model_settings.config') modelSettingsText = text;
+        parseSettings(text, settings);
       } catch (err) {
         warnings.push(`Could not read ${p}: ${(/** @type {Error} */ (err)).message}`);
       }
@@ -403,10 +454,9 @@ export async function read3mf(src, name, onProgress) {
   }
   const projE = findEntry(entries, 'Metadata/project_settings.config');
   const prusaE = findEntry(entries, 'Metadata/Slic3r_PE.config');
-  const filamentColors = parseFilamentColors(
-    projE ? await readEntryText(src, projE) : null,
-    prusaE ? await readEntryText(src, prusaE) : null,
-  );
+  const projectText = projE ? await readEntryText(src, projE) : null;
+  const filamentColors = parseFilamentColors(projectText, prusaE ? await readEntryText(src, prusaE) : null);
+  const bed = parseBed(projectText);
 
   // Progress over all model entries
   let totalBytes = 0;
@@ -458,6 +508,31 @@ export async function read3mf(src, name, onProgress) {
   onProgress?.('Assembling', 0, 1);
   const model = assemble(files, mainKey, settings, name, warnings);
   model.filamentColors = filamentColors;
+  if (bed) model.bed = bed;
+  if (modelSettingsText) {
+    const plates = parsePlates(modelSettingsText);
+    if (plates.length) {
+      /** @type {Map<number, number>} */
+      const byId = new Map();
+      model.objects.forEach((o, i) => {
+        if (o.objectId !== undefined && !byId.has(o.objectId)) byId.set(o.objectId, i);
+      });
+      const placed = new Set();
+      model.plates = plates.map((p) => {
+        const objects = [];
+        for (const id of p.objectIds) {
+          const i = byId.get(id);
+          if (i !== undefined && !placed.has(i)) {
+            objects.push(i);
+            placed.add(i);
+          }
+        }
+        return { id: p.id, name: p.name, objects };
+      });
+      const loose = model.objects.map((_, i) => i).filter((i) => !placed.has(i));
+      if (loose.length) model.plates.push({ id: 0, name: 'Off the plates', objects: loose });
+    }
+  }
   model.stats.seconds = (performance.now() - t0) / 1000;
   model.stats.sourceBytes = src.size;
   return model;
@@ -562,7 +637,7 @@ function assemble(files, mainKey, settings, name, warnings) {
       }
     };
     walk(topFile, top, item.transform ?? IDENTITY, 0);
-    if (specs.length > firstPart) objects.push({ name: os?.name || top.name || `Object ${itemNo + 1}`, firstPart, partCount: specs.length - firstPart, buildItem: itemNo, transform: (item.transform ?? IDENTITY).slice() });
+    if (specs.length > firstPart) objects.push({ name: os?.name || top.name || `Object ${itemNo + 1}`, firstPart, partCount: specs.length - firstPart, buildItem: itemNo, objectId: item.objectId, transform: (item.transform ?? IDENTITY).slice() });
   });
 
   if (skippedModifiers) warnings.push(`Left out ${skippedModifiers} modifier / negative / support-blocker part(s); they are not printed geometry.`);
