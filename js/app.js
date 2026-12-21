@@ -29,7 +29,7 @@ import { mul12, translation12, invert12, transformPositions, rotationBetween } f
 /** @typedef {import('./hole-work.js').FoundHole} FoundHole */
 /** @typedef {import('./hole-work.js').FixShape} FixShape */
 
-export const VERSION = '0.2.0';
+export const VERSION = '0.2.1';
 
 /**
  * @typedef {object} PlateView
@@ -539,8 +539,8 @@ function renderHoles() {
       const st = STATUS_CHIP[statusOf(f)];
       const name = m.objects[f.object].name;
       return `<li><button class="hole-row" data-hole="${esc(f.id)}" aria-current="${f.id === state.selHole}">
-        <span class="h-main"><span>\u00d8${(f.hole.radius * 2).toFixed(2)} mm, ${fmt(f.hole.length)} mm deep</span>
-        <span class="h-sub">${multi ? esc(name) + ' \u00b7 ' : ''}${Math.round(tiltOf(f.hole, upOf(/** @type {Placement} */ (state.placement).mats[f.object])))}\u00b0 from upright</span></span>
+        <span class="h-main"><span>\u00d8${(f.hole.radius * 2).toFixed(2)} mm, ${fmt(f.hole.length)} mm long</span>
+        <span class="h-sub">${multi ? esc(name) + ' \u00b7 ' : ''}${(f.hole.segments ?? 1) > 1 ? `${(f.hole.segment ?? 0) + 1} of ${f.hole.segments} in a row \u00b7 ` : ''}${Math.round(tiltOf(f.hole, upOf(/** @type {Placement} */ (state.placement).mats[f.object])))}\u00b0 from upright</span></span>
         <span class="mk-chip ${st.kind}">${st.text}</span>
       </button></li>`;
     })
@@ -559,7 +559,8 @@ function renderHoleCard() {
   card.hidden = false;
   const st = statusOf(f);
   const d = f.hole.radius * 2;
-  const head = `<h3>\u00d8${d.toFixed(2)} mm hole, ${fmt(f.hole.length)} mm deep</h3>`;
+  const row = (f.hole.segments ?? 1) > 1 ? `, ${(f.hole.segment ?? 0) + 1} of ${f.hole.segments} in a row` : '';
+  const head = `<h3>\u00d8${d.toFixed(2)} mm hole, ${fmt(f.hole.length)} mm long${row}</h3>`;
   if (st === 'fine') {
     card.innerHTML = `${head}<p class="why">It points within ${state.profile.overhang}\u00b0 of upright, so it prints round as the part sits now. Nothing to fix.</p>`;
     return;
@@ -579,6 +580,7 @@ function renderHoleCard() {
   if (!sizes.some((o) => o.value === c.size && o.ok)) c.size = 'keep';
   const shapes = /** @type {const} */ (['teardrop', 'flatTop', 'diamond', 'upright', 'leave']);
   const matches = matchingHoles(f, state.holes.filter((h) => state.plateOf[h.object] === state.plate && canEdit(h)), statusOf);
+  const inRow = rowHoles(f);
   const cutting = c.shape === 'teardrop' || c.shape === 'flatTop' || c.shape === 'diamond';
   card.innerHTML = `${head}
     <div class="form">
@@ -611,6 +613,7 @@ function renderHoleCard() {
       ${
         cutting
           ? `<button class="mk-btn primary" data-hole-act="apply">Apply to this hole</button>
+             ${inRow.length > 1 && inRow.length < matches.length ? `<button class="mk-btn" data-hole-act="apply-row">Apply to the ${inRow.length} in this row</button>` : ''}
              ${matches.length > 1 ? `<button class="mk-btn" data-hole-act="apply-all">Apply to all ${matches.length} like it</button>` : ''}`
           : c.shape === 'upright'
             ? '<button class="mk-btn primary" data-hole-act="upright">Turn the part</button>'
@@ -618,6 +621,16 @@ function renderHoleCard() {
       }
     </div>
     ${cutting && matches.length > 1 ? `<p class="mk-muted small">\u201cLike it\u201d means round sideways holes on this plate within 0.15 mm of this size.</p>` : ''}`;
+}
+
+/**
+ * Holes on the same axis line in the same part (hinge knuckles) that still need fixing.
+ * @param {FoundHole} f
+ * @returns {FoundHole[]}
+ */
+function rowHoles(f) {
+  if ((f.hole.segments ?? 1) < 2) return [f];
+  return state.holes.filter((h) => h.part === f.part && h.hole.line === f.hole.line && statusOf(h) === 'needs');
 }
 
 /** @param {string} id */
@@ -646,14 +659,14 @@ function chosenRadius(/** @type {FoundHole} */ f) {
   return want / 2;
 }
 
-/** @param {boolean} all */
+/** @param {boolean | 'row'} all */
 async function applyHoleChoice(all) {
   const f = selectedHole();
   const m = state.model;
   const pl = state.placement;
   if (!f || !m || !pl) return;
   const shape = /** @type {FixShape} */ (state.choice.shape);
-  const targets = all ? matchingHoles(f, state.holes.filter((h) => state.plateOf[h.object] === state.plate && canEdit(h)), statusOf) : [f];
+  const targets = all === 'row' ? rowHoles(f) : all ? matchingHoles(f, state.holes.filter((h) => state.plateOf[h.object] === state.plate && canEdit(h)), statusOf) : [f];
   // Keep each matching hole's own size unless a bigger size was asked for.
   const extra = chosenRadius(f) - f.hole.radius;
   const fixes = targets.map((t) => ({ found: t, shape, radius: t.hole.radius + Math.max(0, extra), up: upOf(pl.mats[t.object]) }));
@@ -1032,6 +1045,7 @@ $('hole-card').addEventListener('click', (e) => {
   const act = /** @type {HTMLElement} */ (b).dataset.holeAct;
   if (act === 'apply') applyHoleChoice(false);
   else if (act === 'apply-all') applyHoleChoice(true);
+  else if (act === 'apply-row') applyHoleChoice('row');
   else if (act === 'upright') turnHoleUpright();
   else if (act === 'leave') leaveHoleRound();
 });

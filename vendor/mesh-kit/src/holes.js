@@ -23,6 +23,9 @@ import { buildVertexFaces, buildNeighbors } from './mesh-topology.js';
  * @property {number} tilt angle between the axis and vertical, degrees (90 = sideways)
  * @property {boolean} shaped the outline has corners outside the circle (already a teardrop, flat top or diamond)
  * @property {number[] | null} pointsTo direction of the farthest corner, when shaped
+ * @property {number} [line] holes with the same number sit on one axis line (hinge knuckles)
+ * @property {number} [segment] this hole's place along its line, from 0
+ * @property {number} [segments] how many separate holes share the line
  */
 
 const DEG = 180 / Math.PI;
@@ -248,41 +251,68 @@ function solve3(A, b) {
 }
 
 /**
- * Join pieces of one hole that other features cut apart (same axis line, same radius).
+ * Join pieces of one hole that other features cut apart (same axis line, same
+ * radius, touching or overlapping along the axis). Holes on one line with a
+ * gap between them, like hinge knuckles, stay separate holes and share a line
+ * number, so they can be shown and fixed as a group.
  * @param {Hole[]} holes
  * @returns {Hole[]}
  */
 function mergeCoaxial(holes) {
+  /** @type {Hole[][]} */
+  const lines = [];
+  for (const h of holes) {
+    const line = lines.find((l) => coaxial(l[0], h));
+    if (line) line.push(h);
+    else lines.push([h]);
+  }
   /** @type {Hole[]} */
   const out = [];
-  for (const h of holes) {
-    const same = out.find((o) => {
-      if (o.kind !== h.kind) return false;
-      const dot = Math.abs(o.axis[0] * h.axis[0] + o.axis[1] * h.axis[1] + o.axis[2] * h.axis[2]);
-      if (dot < 0.999) return false;
-      if (Math.abs(o.radius - h.radius) > Math.max(0.05, o.radius * 0.03)) return false;
-      const dx = h.center[0] - o.center[0], dy = h.center[1] - o.center[1], dz = h.center[2] - o.center[2];
-      const along = dx * o.axis[0] + dy * o.axis[1] + dz * o.axis[2];
-      const off = Math.hypot(dx - along * o.axis[0], dy - along * o.axis[1], dz - along * o.axis[2]);
-      return off < Math.max(0.05, o.radius * 0.05);
-    });
-    if (!same) {
-      out.push(h);
-      continue;
+  lines.forEach((line, li) => {
+    const a = line[0].axis;
+    const along = (/** @type {number[]} */ p) => p[0] * a[0] + p[1] * a[1] + p[2] * a[2];
+    const segs = line
+      .map((h) => ({ h, lo: along(h.center) - h.length / 2, hi: along(h.center) + h.length / 2 }))
+      .sort((p, q) => p.lo - q.lo);
+    /** @type {typeof segs} */
+    const merged = [];
+    for (const s of segs) {
+      const last = merged[merged.length - 1];
+      if (last && s.lo <= last.hi + 0.1) {
+        last.hi = Math.max(last.hi, s.hi);
+        last.h.coverage = Math.max(last.h.coverage, s.h.coverage);
+        last.h.faces = last.h.faces.concat(s.h.faces);
+        last.h.shaped = last.h.shaped || s.h.shaped;
+        last.h.pointsTo ??= s.h.pointsTo;
+      } else merged.push({ ...s });
     }
-    // combine extents along the axis
-    const a = same.axis;
-    const ends = [same, h].flatMap((x) => {
-      const c = x.center[0] * a[0] + x.center[1] * a[1] + x.center[2] * a[2];
-      return [c - x.length / 2, c + x.length / 2];
+    merged.forEach((m, k) => {
+      const h = m.h;
+      const mid = (m.lo + m.hi) / 2;
+      const c0 = along(h.center);
+      h.center = [h.center[0] + (mid - c0) * a[0], h.center[1] + (mid - c0) * a[1], h.center[2] + (mid - c0) * a[2]];
+      h.length = m.hi - m.lo;
+      h.line = li;
+      h.segment = k;
+      h.segments = merged.length;
+      out.push(h);
     });
-    const lo = Math.min(...ends), hi = Math.max(...ends);
-    const mid = (lo + hi) / 2;
-    const c0 = same.center[0] * a[0] + same.center[1] * a[1] + same.center[2] * a[2];
-    same.center = [same.center[0] + (mid - c0) * a[0], same.center[1] + (mid - c0) * a[1], same.center[2] + (mid - c0) * a[2]];
-    same.length = hi - lo;
-    same.coverage = Math.max(same.coverage, h.coverage);
-    same.faces = same.faces.concat(h.faces);
-  }
+  });
   return out;
+}
+
+/**
+ * Same axis line and radius.
+ * @param {Hole} o
+ * @param {Hole} h
+ */
+function coaxial(o, h) {
+  if (o.kind !== h.kind) return false;
+  const dot = Math.abs(o.axis[0] * h.axis[0] + o.axis[1] * h.axis[1] + o.axis[2] * h.axis[2]);
+  if (dot < 0.999) return false;
+  if (Math.abs(o.radius - h.radius) > Math.max(0.05, o.radius * 0.03)) return false;
+  const dx = h.center[0] - o.center[0], dy = h.center[1] - o.center[1], dz = h.center[2] - o.center[2];
+  const along = dx * o.axis[0] + dy * o.axis[1] + dz * o.axis[2];
+  const off = Math.hypot(dx - along * o.axis[0], dy - along * o.axis[1], dz - along * o.axis[2]);
+  return off < Math.max(0.05, o.radius * 0.05);
 }

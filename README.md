@@ -38,7 +38,7 @@ Milestones:
 1. Foundations (done)
 2. Sideways holes (done)
 3. Orientation for strength and fin supports
-4. Counterbores and bottom edges
+4. Counterbores, lead-in chamfers on hole ends, and bottom edges
 5. Fits and clearances, with a calibration print
 6. Replace the hardware
 7. Feature library
