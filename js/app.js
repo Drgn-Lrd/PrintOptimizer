@@ -1,13 +1,15 @@
 /**
- * PrintOptimizer, milestone 1: open an STL or 3MF, see it on the bed, set
- * the printer, check overhangs, pick or suggest an orientation, and export
- * without losing the 3MF's colors, paint or slicer settings.
+ * PrintOptimizer: open an STL or 3MF, see it on the bed, set the printer,
+ * check overhangs, find and reshape sideways holes, pick or suggest an
+ * orientation, and export without losing the 3MF's colors, paint or slicer
+ * settings.
  */
 import { Viewer } from './viewer.js';
 import { Placement } from './placement.js';
 import { loadProfile, saveProfile, PRINTERS, MATERIALS } from './profile.js';
-import { makeSample } from './sample.js';
-import { overhangColors, paintColors, plainColors } from './colors.js';
+import { makeSampleWithHoles } from './sample.js';
+import { overhangColors, paintColors, plainColors, markFaces } from './colors.js';
+import { findAllHoles, holesInPart, upOf, tiltOf, holeStatus, matchingHoles, applyHoleFixes, sizeOptions, PURPOSES, SHAPE_INFO } from './hole-work.js';
 import { analyzeOverhangs } from '../vendor/mesh-kit/src/overhang.js';
 import { suggestOrientations } from '../vendor/mesh-kit/src/orientation.js';
 import { buildVertexFaces, buildNeighbors } from '../vendor/mesh-kit/src/mesh-topology.js';
@@ -19,13 +21,15 @@ import { blobSource } from '../vendor/mesh-kit/src/byte-source.js';
 import { saveBlob } from '../vendor/mesh-kit/src/save-file.js';
 import { SUBDIV } from '../vendor/mesh-kit/src/model-data.js';
 import { plateShift } from '../vendor/mesh-kit/src/plates.js';
-import { mul12, translation12 } from '../vendor/mesh-kit/src/transform.js';
+import { mul12, translation12, invert12, transformPositions, rotationBetween } from '../vendor/mesh-kit/src/transform.js';
 
 /** @typedef {import('../vendor/mesh-kit/src/model-data.js').ModelData} ModelData */
 /** @typedef {import('../vendor/mesh-kit/src/overhang.js').OverhangResult} OverhangResult */
 /** @typedef {import('../vendor/mesh-kit/src/orientation.js').OrientationCandidate} OrientationCandidate */
+/** @typedef {import('./hole-work.js').FoundHole} FoundHole */
+/** @typedef {import('./hole-work.js').FixShape} FixShape */
 
-export const VERSION = '0.1.1';
+export const VERSION = '0.2.0';
 
 /**
  * @typedef {object} PlateView
@@ -46,8 +50,22 @@ const state = {
   file: null,
   /** @type {Placement | null} */
   placement: null,
-  /** @type {{ cls: Uint8Array, area: { up: number, mild: number, near: number, over: number, bed: number } } | null} */
+  /** @type {{ cls: Uint8Array, area: { up: number, mild: number, near: number, over: number, bed: number, bridge: number, hole: number } } | null} */
   overhang: null,
+  /** @type {{ idx: Uint32Array, nb: Int32Array, group: Uint16Array }[]} per object, local triangles and edge neighbors */
+  topo: [],
+  /** @type {FoundHole[]} */
+  holes: [],
+  /** @type {string | null} */
+  selHole: null,
+  /** @type {Set<string>} holes the user chose to leave round */
+  leftRound: new Set(),
+  /** what the hole card is set to */
+  choice: { purpose: 'hinge', size: 'keep', custom: 0, shape: /** @type {FixShape | 'upright' | 'leave'} */ ('flatTop') },
+  /** @type {Map<number, Int32Array>} per edited part: triangle -> triangle in the file as opened */
+  origins: new Map(),
+  /** @type {{ model: ModelData, holes: FoundHole[], origins: Map<number, Int32Array>, label: string }[]} */
+  undo: [],
   /** @type {PlateView[]} */
   plates: [],
   plate: 0,
@@ -90,6 +108,8 @@ function setBusy(on, label = '') {
   $('busy-label').textContent = label;
   $('busy-bar').style.width = '0%';
   for (const el of document.querySelectorAll('[data-needs-model], #btn-open, #btn-sample')) /** @type {HTMLButtonElement} */ (el).disabled = on || (el.hasAttribute('data-needs-model') && !state.model);
+  if (on) /** @type {HTMLButtonElement} */ ($('btn-undo')).disabled = true;
+  else $('btn-undo').toggleAttribute('disabled', !state.undo.length);
 }
 
 /** @param {number} done @param {number} total @param {string} phase */
@@ -147,11 +167,13 @@ function showModel(model, file) {
   state.picking = false;
   state.view = model.stats.paintedFaces > 0 || model.parts.some((p) => p.extruder > 1) ? 'paint' : 'overhang';
   state.placement = new Placement(model, { bedX: state.profile.bedX, bedY: state.profile.bedY });
+  state.undo = [];
+  state.origins = new Map();
+  state.leftRound = new Set();
+  state.selHole = null;
   buildPlates();
-  const nb = buildNeighbors(model.indices, buildVertexFaces(model.indices, model.positions.length / 3));
-  let open = 0;
-  for (let i = 0; i < nb.length; i++) if (nb[i] < 0) open++;
-  state.openEdges = open;
+  buildTopology();
+  state.holes = findAllHoles(model);
   viewer.setModel(model, state.placement.ranges);
   $('empty').hidden = true;
   document.body.classList.add('has-model');
@@ -200,6 +222,32 @@ function buildPlates() {
   state.object = state.plates[0]?.objects[0] ?? 0;
 }
 
+/**
+ * Per-object triangles, edge neighbors and part numbers, which the overhang
+ * check needs for bridges and for faces hidden between parts. Also counts
+ * open edges.
+ */
+function buildTopology() {
+  const m = /** @type {ModelData} */ (state.model);
+  const pl = /** @type {Placement} */ (state.placement);
+  let open = 0;
+  state.topo = pl.ranges.map((r, oi) => {
+    const src = m.indices.subarray(r.f0 * 3, r.f1 * 3);
+    const idx = new Uint32Array(src.length);
+    for (let k = 0; k < src.length; k++) idx[k] = src[k] - r.v0;
+    const nb = buildNeighbors(idx, buildVertexFaces(idx, r.v1 - r.v0));
+    for (let i = 0; i < nb.length; i++) if (nb[i] < 0) open++;
+    const group = new Uint16Array(r.f1 - r.f0);
+    const o = m.objects[oi];
+    for (let k = 0; k < o.partCount; k++) {
+      const p = m.parts[o.firstPart + k];
+      group.fill(k, p.firstFace - r.f0, p.firstFace - r.f0 + p.faceCount);
+    }
+    return { idx, nb, group };
+  });
+  state.openEdges = open;
+}
+
 /** @param {number} i object @returns {number[]} placement plus the plate shift, for display */
 function displayMat(i) {
   const pl = /** @type {Placement} */ (state.placement);
@@ -227,15 +275,20 @@ function analyze(world) {
   const m = /** @type {ModelData} */ (state.model);
   const pl = /** @type {Placement} */ (state.placement);
   const cls = new Uint8Array(m.indices.length / 3);
-  const area = { up: 0, mild: 0, near: 0, over: 0, bed: 0 };
+  const area = { up: 0, mild: 0, near: 0, over: 0, bed: 0, bridge: 0, hole: 0 };
   pl.ranges.forEach((r, i) => {
     const pos = world.subarray(r.v0 * 3, r.v1 * 3);
-    const src = m.indices.subarray(r.f0 * 3, r.f1 * 3);
-    const idx = new Uint32Array(src.length);
-    for (let k = 0; k < src.length; k++) idx[k] = src[k] - r.v0;
-    const res = analyzeOverhangs(pos, idx, { limit: state.profile.overhang });
+    const t = state.topo[i];
+    // Sideways holes get their own color and list; their roofs aren't counted as overhangs.
+    const holeFaces = new Uint8Array(r.f1 - r.f0);
+    for (const f of state.holes) {
+      if (f.object !== i || statusOf(f) === 'fine') continue;
+      const base = m.parts[f.part].firstFace - r.f0;
+      for (const face of f.hole.faces) holeFaces[base + face] = 1;
+    }
+    const res = analyzeOverhangs(pos, t.idx, { limit: state.profile.overhang, bridge: state.profile.bridge, neighbors: t.nb, group: t.group, holeFaces });
     cls.set(res.cls, r.f0);
-    if (state.plateOf[i] === state.plate) for (const k of /** @type {const} */ (['up', 'mild', 'near', 'over', 'bed'])) area[k] += res.area[k];
+    if (state.plateOf[i] === state.plate) for (const k of /** @type {const} */ (['up', 'mild', 'near', 'over', 'bed', 'bridge', 'hole'])) area[k] += res.area[k] ?? 0;
   });
   state.overhang = { cls, area };
 }
@@ -253,6 +306,7 @@ function refresh() {
   recolor();
   renderPlates();
   renderFindings(world);
+  renderHoles();
   renderOrientation();
   renderViewButtons();
   for (const el of document.querySelectorAll('[data-needs-model]')) /** @type {HTMLButtonElement} */ (el).disabled = state.busy;
@@ -265,9 +319,15 @@ function recolor() {
   const cls = state.overhang.cls;
   pl.ranges.forEach((r, i) => {
     const c = state.view === 'overhang' ? overhangColors(cls, r.f0, r.f1) : state.view === 'paint' ? paintColors(m, r.f0, r.f1) : plainColors(r.f0, r.f1);
+    const sel = selectedHole();
+    if (sel && sel.object === i) {
+      const base = m.parts[sel.part].firstFace - r.f0;
+      markFaces(c, sel.hole.faces.map((f) => f + base));
+    }
     viewer.setFaceColors(i, c);
   });
   $('legend').hidden = state.view !== 'overhang';
+  $('legend-sel').hidden = !selectedHole();
   $('legend-limit').textContent = `${state.profile.overhang}°`;
 }
 
@@ -305,13 +365,32 @@ function renderFindings(world) {
 
   /** @type {{ kind: 'ok' | 'wip' | 'warn', title: string, value: string, detail: string, action?: string }[]} */
   const items = [];
+  const small = o.area.over > 1 && o.area.over < 100;
   items.push({
-    kind: o.area.over > 1 ? 'warn' : 'ok',
+    kind: o.area.over > 1 ? (small ? 'wip' : 'warn') : 'ok',
     title: 'Overhangs past the limit',
     value: o.area.over > 1 ? area(o.area.over) : 'None',
-    detail: o.area.over > 1 ? `Steeper than ${p.overhang}° from vertical, so they need support or a better orientation. Try Suggest under Orientation.` : `Nothing is steeper than ${p.overhang}° from vertical.`,
+    detail:
+      o.area.over <= 1
+        ? `Nothing is steeper than ${p.overhang}° from vertical.${o.area.bridge > 1 ? ` ${area(o.area.bridge)} of short flat ceilings will bridge.` : ''}`
+        : small
+          ? `A small area steeper than ${p.overhang}° from vertical. Small spots like this often print fine; check them on the model.`
+          : `Steeper than ${p.overhang}° from vertical, so they need support or a better orientation. Try Suggest under Orientation.`,
     action: o.area.over > 1 ? 'show-overhang' : undefined,
   });
+  const onPlate = state.holes.filter((f) => state.plateOf[f.object] === state.plate);
+  const needs = onPlate.filter((f) => statusOf(f) === 'needs');
+  if (onPlate.length) {
+    items.push({
+      kind: needs.length ? 'warn' : 'ok',
+      title: 'Sideways holes',
+      value: needs.length ? `${needs.length} to fix` : 'All set',
+      detail: needs.length
+        ? `${needs.length === 1 ? 'One round hole lies' : `${needs.length} round holes lie`} on its side, so the top will sag and the hole prints undersized. Pick one under Holes to reshape it for what it holds.`
+        : `${onPlate.length === 1 ? 'The hole' : `All ${onPlate.length} holes`} will print cleanly as the part sits now.`,
+      action: needs.length ? 'show-holes' : undefined,
+    });
+  }
   if (o.area.near > 1) {
     items.push({ kind: 'wip', title: 'Close to the limit', value: area(o.area.near), detail: `Within 10° of your ${p.overhang}° limit. These usually print, with a rougher underside.`, action: 'show-overhang' });
   }
@@ -342,7 +421,9 @@ function renderFindings(world) {
       kind: 'ok',
       title: 'Colors and paint',
       value: painted ? `${painted.toLocaleString('en-US')} painted triangles` : 'None painted',
-      detail: 'A 3MF export keeps the paint, filament colors, plates and slicer settings exactly as they were.',
+      detail: state.origins.size
+        ? 'A 3MF export keeps the paint, filament colors, plates and slicer settings. Reshaped parts keep the paint on every surface that wasn\u2019t cut.'
+        : 'A 3MF export keeps the paint, filament colors, plates and slicer settings exactly as they were.',
       action: painted || m.parts.some((pt) => pt.extruder > 1) ? 'show-paint' : undefined,
     });
   }
@@ -352,7 +433,7 @@ function renderFindings(world) {
       (it) => `<li class="finding ${it.kind}">
         <div class="finding-head"><span class="dot ${it.kind}" aria-hidden="true"></span><span class="finding-title">${esc(it.title)}</span><span class="mk-chip ${it.kind}">${esc(it.value)}</span></div>
         <p>${esc(it.detail)}</p>
-        ${it.action ? `<button class="link-btn" data-action="${it.action}">${it.action === 'show-paint' ? 'Show the colors' : 'Show on the model'}</button>` : ''}
+        ${it.action ? `<button class="link-btn" data-action="${it.action}">${it.action === 'show-paint' ? 'Show the colors' : it.action === 'show-holes' ? 'Go to the first one' : 'Show on the model'}</button>` : ''}
       </li>`,
     )
     .join('');
@@ -405,6 +486,245 @@ function describeDown(d) {
   return 'On a flat face at an angle';
 }
 
+// ---------- holes ----------
+
+/** @param {FoundHole} f @returns {'fine' | 'shaped' | 'needs' | 'left'} */
+function statusOf(f) {
+  const pl = /** @type {Placement} */ (state.placement);
+  const s = holeStatus(f.hole, upOf(pl.mats[f.object]), state.profile.overhang);
+  return s === 'needs' && state.leftRound.has(f.id) ? 'left' : s;
+}
+
+/** @returns {FoundHole | undefined} */
+function selectedHole() {
+  return state.selHole ? state.holes.find((f) => f.id === state.selHole) : undefined;
+}
+
+/** @param {FoundHole} f */
+function canEdit(f) {
+  const m = /** @type {ModelData} */ (state.model);
+  if (m.format !== '3mf') return true;
+  return !!m.parts[f.part].source?.whole;
+}
+
+const STATUS_CHIP = {
+  needs: { kind: 'warn', text: 'Will sag' },
+  shaped: { kind: 'ok', text: 'Shaped' },
+  fine: { kind: 'ok', text: 'Upright' },
+  left: { kind: 'wip', text: 'Left round' },
+};
+const STATUS_ORDER = { needs: 0, left: 1, shaped: 2, fine: 3 };
+
+function renderHoles() {
+  const m = state.model;
+  $('btn-undo').toggleAttribute('disabled', !state.undo.length || state.busy);
+  $('btn-undo').title = state.undo.length ? `Undo: ${state.undo[state.undo.length - 1].label}` : 'Nothing to undo';
+  const list = $('hole-list');
+  if (!m) return;
+  const onPlate = state.holes.filter((f) => state.plateOf[f.object] === state.plate);
+  const needs = onPlate.filter((f) => statusOf(f) === 'needs').length;
+  const left = onPlate.filter((f) => statusOf(f) === 'left').length;
+  const found = `${onPlate.length} hole${onPlate.length === 1 ? '' : 's'} found`;
+  $('holes-summary').textContent = !onPlate.length
+    ? 'No round holes found on this plate.'
+    : needs
+      ? `${found}; ${needs} will sag as the part sits now. Pick one to fix it.`
+      : left
+        ? `${found}. You chose to leave ${left === 1 ? 'one' : left} round; the rest will print cleanly.`
+        : `${found}, and all will print cleanly as the parts sit now.`;
+  const multi = new Set(onPlate.map((f) => f.object)).size > 1;
+  const sorted = onPlate.slice().sort((a, b) => STATUS_ORDER[statusOf(a)] - STATUS_ORDER[statusOf(b)] || b.hole.radius - a.hole.radius);
+  list.innerHTML = sorted
+    .map((f) => {
+      const st = STATUS_CHIP[statusOf(f)];
+      const name = m.objects[f.object].name;
+      return `<li><button class="hole-row" data-hole="${esc(f.id)}" aria-current="${f.id === state.selHole}">
+        <span class="h-main"><span>\u00d8${(f.hole.radius * 2).toFixed(2)} mm, ${fmt(f.hole.length)} mm deep</span>
+        <span class="h-sub">${multi ? esc(name) + ' \u00b7 ' : ''}${Math.round(tiltOf(f.hole, upOf(/** @type {Placement} */ (state.placement).mats[f.object])))}\u00b0 from upright</span></span>
+        <span class="mk-chip ${st.kind}">${st.text}</span>
+      </button></li>`;
+    })
+    .join('');
+  renderHoleCard();
+}
+
+function renderHoleCard() {
+  const card = $('hole-card');
+  const f = selectedHole();
+  if (!f || state.plateOf[f.object] !== state.plate) {
+    card.hidden = true;
+    card.innerHTML = '';
+    return;
+  }
+  card.hidden = false;
+  const st = statusOf(f);
+  const d = f.hole.radius * 2;
+  const head = `<h3>\u00d8${d.toFixed(2)} mm hole, ${fmt(f.hole.length)} mm deep</h3>`;
+  if (st === 'fine') {
+    card.innerHTML = `${head}<p class="why">It points within ${state.profile.overhang}\u00b0 of upright, so it prints round as the part sits now. Nothing to fix.</p>`;
+    return;
+  }
+  if (st === 'shaped') {
+    card.innerHTML = `${head}<p class="why">This hole already has a teardrop, flat top or diamond shape, so it prints without support. Check that its point faces up.</p>`;
+    return;
+  }
+  if (!canEdit(f)) {
+    card.innerHTML = `${head}<p class="why">This part shares its mesh with another part in the 3MF, so it can't be reshaped here yet. Turning the part so the hole is upright still works.</p>
+      <div class="btn-row"><button class="mk-btn" data-hole-act="upright">Turn upright</button></div>`;
+    return;
+  }
+  const c = state.choice;
+  const purpose = PURPOSES.find((p) => p.id === c.purpose) ?? PURPOSES[0];
+  const sizes = sizeOptions(purpose.id, d);
+  if (!sizes.some((o) => o.value === c.size && o.ok)) c.size = 'keep';
+  const shapes = /** @type {const} */ (['teardrop', 'flatTop', 'diamond', 'upright', 'leave']);
+  const matches = matchingHoles(f, state.holes.filter((h) => state.plateOf[h.object] === state.plate && canEdit(h)), statusOf);
+  const cutting = c.shape === 'teardrop' || c.shape === 'flatTop' || c.shape === 'diamond';
+  card.innerHTML = `${head}
+    <div class="form">
+      <label>What goes in it?
+        <select class="mk-input" data-hole-field="purpose">${PURPOSES.map((p) => `<option value="${p.id}" ${p.id === purpose.id ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}</select>
+      </label>
+    </div>
+    <p class="why"><strong>Suggested: ${esc(SHAPE_INFO[purpose.shape].label)}.</strong> ${esc(purpose.why)}</p>
+    <fieldset class="shapes">
+      <legend>Shape</legend>
+      ${shapes
+        .map(
+          (k) => `<label class="shape-opt"><input type="radio" name="hole-shape" value="${k}" ${k === c.shape ? 'checked' : ''}>
+          <span>${esc(SHAPE_INFO[k].label)}${k === purpose.shape ? '<span class="tag">Suggested</span>' : ''}</span>
+          <span class="s-detail">${esc(SHAPE_INFO[k].detail)}</span></label>`,
+        )
+        .join('')}
+    </fieldset>
+    ${
+      cutting
+        ? `<div class="form"><label>Size
+        <select class="mk-input" data-hole-field="size">${sizes.map((o) => `<option value="${o.value}" ${o.value === c.size ? 'selected' : ''} ${o.ok ? '' : 'disabled'}>${esc(o.label)}${o.ok ? '' : ' (smaller than the hole)'}</option>`).join('')}</select>
+      </label>
+      ${c.size === 'custom' ? `<label>Diameter (mm) <input class="mk-input" type="number" step="0.05" min="${d.toFixed(2)}" value="${(c.custom || d).toFixed(2)}" data-hole-field="custom"></label>` : ''}
+      </div>
+      <p class="mk-muted small">Cutting can only make a hole bigger. To make one smaller, change it in your design tool.</p>`
+        : ''
+    }
+    <div class="btn-row">
+      ${
+        cutting
+          ? `<button class="mk-btn primary" data-hole-act="apply">Apply to this hole</button>
+             ${matches.length > 1 ? `<button class="mk-btn" data-hole-act="apply-all">Apply to all ${matches.length} like it</button>` : ''}`
+          : c.shape === 'upright'
+            ? '<button class="mk-btn primary" data-hole-act="upright">Turn the part</button>'
+            : '<button class="mk-btn" data-hole-act="leave">Leave it round</button>'
+      }
+    </div>
+    ${cutting && matches.length > 1 ? `<p class="mk-muted small">\u201cLike it\u201d means round sideways holes on this plate within 0.15 mm of this size.</p>` : ''}`;
+}
+
+/** @param {string} id */
+function selectHole(id) {
+  const f = state.holes.find((h) => h.id === id);
+  if (!f) return;
+  if (state.selHole !== id) {
+    state.selHole = id;
+    const p = PURPOSES.find((q) => q.id === state.choice.purpose) ?? PURPOSES[0];
+    state.choice.shape = p.shape;
+    state.choice.size = 'keep';
+    state.choice.custom = 0;
+  }
+  state.object = f.object;
+  renderHoles();
+  recolor();
+}
+
+/** The radius the card's size setting asks for. */
+function chosenRadius(/** @type {FoundHole} */ f) {
+  const c = state.choice;
+  const d = f.hole.radius * 2;
+  const opt = sizeOptions(c.purpose, d).find((o) => o.value === c.size);
+  let want = c.size === 'custom' ? c.custom || d : opt?.d ?? d;
+  if (want < d) want = d;
+  return want / 2;
+}
+
+/** @param {boolean} all */
+async function applyHoleChoice(all) {
+  const f = selectedHole();
+  const m = state.model;
+  const pl = state.placement;
+  if (!f || !m || !pl) return;
+  const shape = /** @type {FixShape} */ (state.choice.shape);
+  const targets = all ? matchingHoles(f, state.holes.filter((h) => state.plateOf[h.object] === state.plate && canEdit(h)), statusOf) : [f];
+  // Keep each matching hole's own size unless a bigger size was asked for.
+  const extra = chosenRadius(f) - f.hole.radius;
+  const fixes = targets.map((t) => ({ found: t, shape, radius: t.hole.radius + Math.max(0, extra), up: upOf(pl.mats[t.object]) }));
+  setBusy(true, targets.length > 1 ? `Reshaping ${targets.length} holes` : 'Reshaping the hole');
+  try {
+    const res = await applyHoleFixes(m, fixes, state.origins);
+    state.undo.push({ model: m, holes: state.holes, origins: state.origins, label: `${SHAPE_INFO[shape].label.toLowerCase()} on ${targets.length} hole${targets.length === 1 ? '' : 's'}` });
+    if (state.undo.length > 20) state.undo.shift();
+    swapModel(res.model);
+    state.origins = res.origins;
+    const changed = new Set(res.parts);
+    state.holes = [...state.holes.filter((h) => !changed.has(h.part)), ...res.parts.flatMap((pi) => holesInPart(res.model, pi))];
+    const next = state.holes.find((h) => state.plateOf[h.object] === state.plate && statusOf(h) === 'needs');
+    state.selHole = next ? next.id : null;
+    refresh();
+    toast(`${SHAPE_INFO[shape].label} cut into ${targets.length} hole${targets.length === 1 ? '' : 's'}. Undo takes it back.`, 'ok');
+  } catch (e) {
+    toast(`The hole couldn't be reshaped: ${e instanceof Error ? e.message : e}`, 'warn');
+  } finally {
+    setBusy(false);
+  }
+}
+
+/**
+ * Show an edited model in place of the current one, keeping every object's
+ * orientation, the plate on show and the camera.
+ * @param {ModelData} model
+ */
+function swapModel(model) {
+  const pl = /** @type {Placement} */ (state.placement);
+  state.model = model;
+  state.placement = pl.withModel(model);
+  buildTopology();
+  viewer.setModel(model, state.placement.ranges);
+}
+
+function undoHoles() {
+  const u = state.undo.pop();
+  if (!u) return;
+  swapModel(u.model);
+  state.holes = u.holes;
+  state.origins = u.origins;
+  state.selHole = null;
+  refresh();
+  toast(`Undone: ${u.label}.`, 'ok');
+}
+
+function turnHoleUpright() {
+  const f = selectedHole();
+  const pl = state.placement;
+  if (!f || !pl) return;
+  const r = pl.mats[f.object];
+  // The hole's axis in the bed's coordinates; turn whichever end is nearer to up.
+  const a = f.hole.axis;
+  const w = [a[0] * r[0] + a[1] * r[3] + a[2] * r[6], a[0] * r[1] + a[1] * r[4] + a[2] * r[7], a[0] * r[2] + a[1] * r[5] + a[2] * r[8]];
+  const dir = w[2] >= 0 ? w : w.map((x) => -x);
+  pl.rotate(f.object, rotationBetween(dir, [0, 0, 1]));
+  state.suggestions = [];
+  refresh();
+  toast('Turned the part so that hole points straight up. Check the overhangs it made elsewhere.', 'ok');
+}
+
+function leaveHoleRound() {
+  const f = selectedHole();
+  if (!f) return;
+  state.leftRound.add(f.id);
+  const next = state.holes.find((h) => state.plateOf[h.object] === state.plate && statusOf(h) === 'needs');
+  state.selHole = next ? next.id : null;
+  refresh();
+}
+
 // ---------- orientation actions ----------
 
 function suggest() {
@@ -455,7 +775,7 @@ async function export3mf() {
     let blob;
     if (m.format === '3mf' && state.file) {
       const pkg = openPackage(new Uint8Array(await state.file.arrayBuffer()));
-      blob = new Blob([writePackageWithTransforms(pkg, pl.buildTransforms())], { type: 'model/3mf' });
+      blob = new Blob([writePackageWithTransforms(pkg, pl.buildTransforms(), meshEdits())], { type: 'model/3mf' });
     } else {
       const res = await write3mf({ ...m, positions: pl.worldPositions() }, { appName: `PrintOptimizer ${VERSION}`, onProgress: setProgress });
       blob = res.blob;
@@ -468,6 +788,21 @@ async function export3mf() {
   } finally {
     setBusy(false);
   }
+}
+
+/**
+ * The reshaped parts, in their own 3MF coordinates, with each triangle's
+ * original triangle so its paint and other attributes carry over.
+ */
+function meshEdits() {
+  const m = /** @type {ModelData} */ (state.model);
+  return [...state.origins.entries()].map(([pi, source]) => {
+    const p = m.parts[pi];
+    const src = /** @type {NonNullable<typeof p.source>} */ (p.source);
+    const indices = m.indices.slice(p.firstFace * 3, (p.firstFace + p.faceCount) * 3);
+    for (let i = 0; i < indices.length; i++) indices[i] -= p.firstVertex;
+    return { path: src.path, objectId: src.objectId, positions: transformPositions(invert12(src.matrix), m.positions, p.firstVertex, p.firstVertex + p.vertexCount), indices, source };
+  });
 }
 
 /**
@@ -573,7 +908,14 @@ fileInput.addEventListener('change', () => {
   fileInput.value = '';
   if (f) openFile(f);
 });
-$('btn-sample').addEventListener('click', () => showModel(makeSample(), null));
+$('btn-sample').addEventListener('click', async () => {
+  setBusy(true, 'Building the sample');
+  try {
+    showModel(await makeSampleWithHoles(), null);
+  } finally {
+    setBusy(false);
+  }
+});
 $('btn-theme').addEventListener('click', cycleTheme);
 $('btn-help').addEventListener('click', () => /** @type {HTMLDialogElement} */ ($('help')).showModal());
 $('help-close').addEventListener('click', () => /** @type {HTMLDialogElement} */ ($('help')).close());
@@ -601,6 +943,15 @@ for (const b of document.querySelectorAll('[data-view]')) {
 $('findings').addEventListener('click', (e) => {
   const a = /** @type {HTMLElement} */ (e.target).closest('[data-action]');
   if (!a) return;
+  if (/** @type {HTMLElement} */ (a).dataset.action === 'show-holes') {
+    const first = state.holes.find((h) => state.plateOf[h.object] === state.plate && statusOf(h) === 'needs');
+    if (first) selectHole(first.id);
+    $('holes-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    state.view = 'overhang';
+    recolor();
+    renderViewButtons();
+    return;
+  }
   state.view = /** @type {HTMLElement} */ (a).dataset.action === 'show-paint' ? 'paint' : 'overhang';
   recolor();
   renderViewButtons();
@@ -608,6 +959,7 @@ $('findings').addEventListener('click', (e) => {
 
 $('plate-select').addEventListener('change', (e) => {
   state.plate = Number(/** @type {HTMLSelectElement} */ (e.target).value) || 0;
+  state.selHole = null;
   state.object = state.plates[state.plate]?.objects[0] ?? 0;
   state.suggestions = [];
   state.picking = false;
@@ -648,6 +1000,42 @@ for (const b of document.querySelectorAll('[data-turn]')) {
     refresh();
   });
 }
+for (const b of document.querySelectorAll('[data-tilt]')) {
+  b.addEventListener('click', () => {
+    if (!state.placement) return;
+    const axis = /** @type {HTMLElement} */ (b).dataset.tilt;
+    state.placement.turn(state.object, axis === 'x' ? [1, 0, 0] : [0, 1, 0], 45);
+    state.suggestions = [];
+    refresh();
+    toast('Tilted 45\u00b0. The part now stands on an edge, so it will need mouse ears or fins to hold it.', 'ok');
+  });
+}
+$('hole-list').addEventListener('click', (e) => {
+  const b = /** @type {HTMLElement} */ (e.target).closest('[data-hole]');
+  if (b) selectHole(/** @type {string} */ (/** @type {HTMLElement} */ (b).dataset.hole));
+});
+$('hole-card').addEventListener('change', (e) => {
+  const t = /** @type {HTMLInputElement} */ (e.target);
+  const c = state.choice;
+  if (t.name === 'hole-shape') c.shape = /** @type {any} */ (t.value);
+  else if (t.dataset.holeField === 'purpose') {
+    c.purpose = t.value;
+    c.shape = (PURPOSES.find((p) => p.id === t.value) ?? PURPOSES[0]).shape;
+    c.size = 'keep';
+  } else if (t.dataset.holeField === 'size') c.size = t.value;
+  else if (t.dataset.holeField === 'custom') c.custom = Number(t.value) || 0;
+  renderHoleCard();
+});
+$('hole-card').addEventListener('click', (e) => {
+  const b = /** @type {HTMLElement} */ (e.target).closest('[data-hole-act]');
+  if (!b || state.busy) return;
+  const act = /** @type {HTMLElement} */ (b).dataset.holeAct;
+  if (act === 'apply') applyHoleChoice(false);
+  else if (act === 'apply-all') applyHoleChoice(true);
+  else if (act === 'upright') turnHoleUpright();
+  else if (act === 'leave') leaveHoleRound();
+});
+$('btn-undo').addEventListener('click', undoHoles);
 $('btn-reset').addEventListener('click', () => {
   if (!state.placement) return;
   state.placement.reset(state.object);

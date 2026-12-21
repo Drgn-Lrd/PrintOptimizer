@@ -146,3 +146,23 @@ export function axisAngle(axis, angle) {
 export function translation12(x, y, z) {
   return [1, 0, 0, 0, 1, 0, 0, 0, 1, x, y, z];
 }
+
+/**
+ * Inverse of an affine Mat12.
+ * @param {ArrayLike<number>} m
+ * @returns {Mat12}
+ */
+export function invert12(m) {
+  const [a, b, c, d, e, f, g, h, i] = [m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8]];
+  const A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g;
+  const det = a * A + b * B + c * C;
+  if (Math.abs(det) < 1e-15) throw new Error('Transform cannot be inverted.');
+  const k = 1 / det;
+  const r = [
+    A * k, -(b * i - c * h) * k, (b * f - c * e) * k,
+    B * k, (a * i - c * g) * k, -(a * f - c * d) * k,
+    C * k, -(a * h - b * g) * k, (a * e - b * d) * k,
+  ];
+  const tx = m[9], ty = m[10], tz = m[11];
+  return [...r, -(tx * r[0] + ty * r[3] + tz * r[6]), -(tx * r[1] + ty * r[4] + tz * r[7]), -(tx * r[2] + ty * r[5] + tz * r[8])];
+}

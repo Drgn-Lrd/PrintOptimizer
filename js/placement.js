@@ -88,6 +88,21 @@ export class Placement {
     this.initial = this.mats.map((m) => [...m]);
   }
 
+  /**
+   * The same placement for an edited copy of the model (same objects, new
+   * meshes), so a part keeps its orientation when its holes are reshaped.
+   * @param {ModelData} model
+   * @returns {Placement}
+   */
+  withModel(model) {
+    const next = Object.create(Placement.prototype);
+    next.model = model;
+    next.ranges = objectRanges(model);
+    next.mats = this.mats.map((m) => [...m]);
+    next.initial = this.initial.map((m) => [...m]);
+    return next;
+  }
+
   /** @param {number} i @returns {{ min: number[], max: number[] }} */
   bounds(i) {
     return boundsOf(this.model.positions, this.ranges[i], this.mats[i]);

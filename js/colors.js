@@ -38,10 +38,17 @@ export function overhangColors(cls, f0, f1) {
   const near = cssRgb('--wip');
   const over = cssRgb('--warn');
   const bed = cssRgb('--steel');
+  const hole = cssRgb('--hole');
   const out = new Float32Array((f1 - f0) * 3);
   for (let f = f0; f < f1; f++) {
     const c = cls[f];
-    const rgb = c === OVERHANG.OVER ? over : c === OVERHANG.NEAR ? near : c === OVERHANG.MILD ? ok : c === OVERHANG.BED ? bed : model;
+    const rgb =
+      c === OVERHANG.OVER ? over
+      : c === OVERHANG.NEAR ? near
+      : c === OVERHANG.MILD || c === OVERHANG.BRIDGE ? ok
+      : c === OVERHANG.BED ? bed
+      : c === OVERHANG.HOLE ? hole
+      : model;
     out.set(rgb, (f - f0) * 3);
   }
   return out;
@@ -99,4 +106,15 @@ export function plainColors(f0, f1) {
   const out = new Float32Array((f1 - f0) * 3);
   for (let i = 0; i < out.length; i += 3) out.set(rgb, i);
   return out;
+}
+
+/**
+ * Paint the faces of the selected hole over any view.
+ * @param {Float32Array} colors one object's face colors (changed in place)
+ * @param {Iterable<number>} faces object-local face indices
+ */
+export function markFaces(colors, faces) {
+  const rgb = cssRgb('--accent');
+  for (const f of faces) colors.set(rgb, f * 3);
+  return colors;
 }

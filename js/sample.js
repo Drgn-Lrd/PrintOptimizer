@@ -71,3 +71,36 @@ export function makeSample() {
     stats: { faces: F, vertices: pos.length / 3, paintedFaces: 0, subdividedFaces: 0, maxState: 0, seconds: 0, sourceBytes: 0 },
   };
 }
+
+/**
+ * The sample with two screw holes cut in: one through the upright plate
+ * (lying on its side, so it needs fixing) and one through the base (upright,
+ * so it prints round). Falls back to the plain bracket if the geometry
+ * engine can't load.
+ * @returns {Promise<import('../vendor/mesh-kit/src/model-data.js').ModelData>}
+ */
+export async function makeSampleWithHoles() {
+  const m = makeSample();
+  try {
+    const { cutPart } = await import('../vendor/mesh-kit/src/csg.js');
+    const { holeCutter } = await import('../vendor/mesh-kit/src/hole-fix.js');
+    const holes = [
+      { axis: [1, 0, 0], center: [3, DEPTH / 2, 22], length: 6 },
+      { axis: [0, 0, 1], center: [28, DEPTH / 2, 2], length: 4 },
+    ];
+    const res = await cutPart(m.positions, m.indices, (w) =>
+      holes.map((h) => holeCutter(w, /** @type {any} */ (h), { shape: 'round', radius: 1.7, up: [0, 0, 1], openEnds: [true, true] })),
+    );
+    const F = res.indices.length / 3, V = res.positions.length / 3;
+    return {
+      ...m,
+      positions: res.positions,
+      indices: res.indices,
+      faceState: new Uint8Array(F),
+      parts: [{ ...m.parts[0], faceCount: F, vertexCount: V }],
+      stats: { ...m.stats, faces: F, vertices: V },
+    };
+  } catch {
+    return m;
+  }
+}

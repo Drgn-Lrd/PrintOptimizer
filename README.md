@@ -7,7 +7,7 @@ It's built on design-for-printing techniques that Slant 3D shares openly, plus o
 each credited in the app under **How it works**. PrintOptimizer is an independent project, not made or
 endorsed by Slant 3D.
 
-## What works now (milestone 1)
+## What works now (milestones 1 and 2)
 
 - Opens STL and 3MF files, including OrcaSlicer, Snapmaker Orca, Bambu Studio and PrusaSlicer projects with paint.
 - Shows the model on your printer's bed (Snapmaker U1 by default) with an overhang heat map.
@@ -15,9 +15,18 @@ endorsed by Slant 3D.
 - Printer profile: bed size, nozzle, layer height, overhang limit, longest bridge, material.
 - Orientation: click the face that goes on the bed, turn the part 90°, or ask for suggestions ranked by
   overhang, bed contact and height.
-- Checks: overhangs past the limit, bed contact, watertight mesh, fits the bed.
-- Export: a 3MF keeps its paint, filament colors, plates and slicer settings because only each part's
-  build transform changes; every other file inside the 3MF is copied byte for byte. STL export too.
+- Tilt a part 45° around X or Y, the build angle Slant 3D often uses.
+- Checks: overhangs past the limit, bed contact, watertight mesh, fits the bed. Short flat ceilings that
+  will bridge, faces hidden between parts, and sideways holes are counted separately.
+- Sideways holes: every round hole is found and judged against the way the part sits. Pick one, say what
+  goes in it (hinge pin, bolt, screw, alignment pin, press fit, heat-set insert, wire, looks), and it suggests
+  a teardrop, flat-top teardrop or diamond, with bolt clearance sizes from M2 to M8. Apply to one hole or
+  every hole like it, turn the part so the hole is upright, or leave it round. Undo takes any change back.
+  Cuts use [Manifold](https://github.com/elalish/manifold), and a reshaped part keeps the paint on every
+  surface that wasn't cut.
+- Export: a 3MF keeps its paint, filament colors, plates and slicer settings. Only each part's build
+  transform and the meshes of reshaped parts change (with the slicer's face counts kept in step); every
+  other file inside the 3MF is copied byte for byte. STL export too.
   Every export is read back and checked before it's saved.
 
 ## The plan
@@ -26,8 +35,8 @@ The full feature plan, with fixes for sideways holes, counterbores, chamfers, ov
 pins and fits, latches, print-in-place clearances and replacing hardware, lives in the project's plan doc.
 Milestones:
 
-1. Foundations (this release)
-2. Sideways holes
+1. Foundations (done)
+2. Sideways holes (done)
 3. Orientation for strength and fin supports
 4. Counterbores and bottom edges
 5. Fits and clearances, with a calibration print
@@ -49,10 +58,12 @@ any local web server (browsers block JavaScript modules opened straight from a f
 | `js/app.js` | Wiring: loading, checks, orientation, export |
 | `js/viewer.js` | The 3D view (three.js) |
 | `js/placement.js` | Where each part sits; orientation changes never touch the mesh |
+| `js/hole-work.js` | Finding sideways holes, what each is for, and cutting the new shapes |
+| `js/sample.js` | The built-in sample bracket |
 | `js/load-worker.js` | Reads files in the background |
 | `vendor/mesh-kit/` | Pinned copy of [mesh-kit](https://github.com/Drgn-Lrd/mesh-kit), the code shared with MeshPainter (version in `VERSION`) |
 | `tests/` | `node tests/run.mjs` |
 
 ## License
 
-GPL-3.0. Bundled libraries keep their own licenses (three.js and fflate are MIT).
+GPL-3.0. Bundled libraries keep their own licenses (three.js and fflate are MIT, Manifold is Apache-2.0).

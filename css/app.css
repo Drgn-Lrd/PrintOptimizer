@@ -1,5 +1,8 @@
 /* PrintOptimizer layout. Colors come from mesh-kit's theme.css. */
 [hidden] { display: none !important; }
+:root { --hole: #7b4e80; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --hole: #b98bbd; } }
+:root[data-theme=dark] { --hole: #b98bbd; }
 body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow: hidden; }
 
 .topbar {
@@ -52,7 +55,7 @@ body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow
 .seg:disabled { opacity: .5; cursor: default; }
 .legend { position: absolute; left: .6rem; bottom: .6rem; display: flex; gap: .9rem; flex-wrap: wrap; padding: .35rem .7rem; font-size: .82rem; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
 .sw { display: inline-block; width: .8rem; height: .8rem; border-radius: 3px; margin-right: .35rem; vertical-align: -1px; }
-.sw.over { background: var(--warn); } .sw.near { background: var(--wip); } .sw.ok { background: var(--ok); } .sw.bed { background: var(--steel); }
+.sw.over { background: var(--warn); } .sw.hole { background: var(--hole); } .sw.sel { background: var(--accent); } .sw.near { background: var(--wip); } .sw.ok { background: var(--ok); } .sw.bed { background: var(--steel); }
 .pick-hint { position: absolute; top: 3.4rem; right: .6rem; padding: .4rem .7rem; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-size: .88rem; }
 .empty { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .empty-card { pointer-events: auto; text-align: center; padding: 1.4rem 1.6rem; max-width: 360px; }
@@ -98,3 +101,28 @@ body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow
   .stage { height: 60vh; order: -1; }
   .side { overflow: visible; }
 }
+
+/* holes */
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.section-head h2 { margin: 0; }
+.hole-list { list-style: none; margin: .6rem 0 0; padding: 0; display: grid; gap: .3rem; max-height: 220px; overflow: auto; }
+.hole-row { display: flex; align-items: center; gap: .5rem; width: 100%; text-align: left; padding: .4rem .55rem; border-radius: 8px; border: 1px solid var(--border); background: var(--raised); color: var(--text); font: inherit; font-size: .86rem; cursor: pointer; }
+.hole-row:hover { border-color: var(--steel); }
+.hole-row[aria-current=true] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.hole-row .h-main { flex: 1; display: grid; gap: .05rem; }
+.hole-row .h-sub { color: var(--muted); font-size: .8rem; }
+.hole-card { margin-top: .7rem; padding: .7rem; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); display: grid; gap: .55rem; }
+.hole-card h3 { margin: 0; font-size: .95rem; }
+.hole-card .why { margin: 0; font-size: .84rem; color: var(--muted); }
+.shapes { display: grid; gap: .35rem; border: none; margin: 0; padding: 0; }
+.shapes legend { font-size: .85rem; color: var(--muted); padding: 0; margin-bottom: .2rem; }
+.shape-opt { display: grid; grid-template-columns: auto 1fr; gap: .1rem .5rem; align-items: start; padding: .4rem .5rem; border-radius: 8px; border: 1px solid var(--border); background: var(--raised); cursor: pointer; font-size: .85rem; }
+.shape-opt input { margin-top: .2rem; accent-color: var(--accent); }
+.shape-opt .s-detail { grid-column: 2; color: var(--muted); font-size: .8rem; }
+.shape-opt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.tag { font-size: .72rem; font-weight: 600; padding: .05rem .4rem; border-radius: 999px; background: var(--ok-soft); color: var(--ok); margin-left: .3rem; }
+.mk-chip.shaped { }
+.roadmap { margin: .3rem 0 0; padding-left: 1.2rem; }
+.roadmap li { margin: .15rem 0; }
+.roadmap .done { color: var(--ok); font-weight: 600; }
+.roadmap .now { color: var(--wip); font-weight: 600; }

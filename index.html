@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PrintOptimizer</title>
-<meta name="claude:search" content="A browser tool for 3D printing that opens STL and 3MF models, shows them on a printer bed with an overhang heat map, suggests the best orientation, and saves the model again without losing 3MF colors or slicer settings. Dark and parchment themes. Similar to a slicer preview or a printability checker.">
+<meta name="claude:search" content="A browser tool for 3D printing that opens STL and 3MF models, shows them on a printer bed with an overhang heat map, finds sideways holes and reshapes them as teardrops or diamonds, suggests the best orientation, and saves the model again without losing 3MF colors or slicer settings. Dark and parchment themes. Similar to a slicer preview or a printability checker.">
 <meta name="description" content="Find the parts of an STL or 3MF model that print badly and fix them for the way you'll use the part. Runs in your browser; nothing is uploaded.">
 <link rel="stylesheet" href="vendor/mesh-kit/src/theme.css">
 <link rel="stylesheet" href="css/app.css">
@@ -54,6 +54,8 @@
       <span><i class="sw near"></i>Close to the limit</span>
       <span><i class="sw ok"></i>Prints fine</span>
       <span><i class="sw bed"></i>On the bed</span>
+      <span><i class="sw hole"></i>Sideways hole</span>
+      <span id="legend-sel" hidden><i class="sw sel"></i>Selected hole</span>
     </div>
     <div id="pick-hint" class="pick-hint" hidden>Click the face that should sit on the bed. Press Esc to cancel.</div>
     <div id="empty" class="empty">
@@ -95,6 +97,16 @@
       </div>
     </section>
 
+    <section id="holes-section">
+      <div class="section-head">
+        <h2>Holes</h2>
+        <button id="btn-undo" class="mk-btn" disabled title="Undo the last hole change">Undo</button>
+      </div>
+      <p id="holes-summary" class="mk-muted small">Open a model to find its holes.</p>
+      <ul id="hole-list" class="hole-list"></ul>
+      <div id="hole-card" class="hole-card" hidden></div>
+    </section>
+
     <section>
       <h2>Orientation</h2>
       <div id="object-row" class="form" hidden>
@@ -110,6 +122,11 @@
         <button class="mk-btn" data-turn="z" data-needs-model disabled title="Turn 90° around Z">Turn Z</button>
         <button id="btn-reset" class="mk-btn" data-needs-model disabled>Reset</button>
       </div>
+      <div class="btn-row turn">
+        <button class="mk-btn" data-tilt="x" data-needs-model disabled title="Tilt 45° around X">Tilt 45° X</button>
+        <button class="mk-btn" data-tilt="y" data-needs-model disabled title="Tilt 45° around Y">Tilt 45° Y</button>
+      </div>
+      <p class="mk-muted small">Slant 3D often prints parts at 45°, so holes, walls and ceilings never face straight down and layers run across the part's length. A tilted part stands on an edge, so it needs mouse ears or fin supports to stay put; fins are coming next.</p>
       <ol id="suggestions" class="suggestions"></ol>
       <p class="mk-muted small">Suggestions rank sides by overhang left, then bed contact, then height. They're estimates, not a strength test.</p>
     </section>
@@ -136,15 +153,26 @@
 <dialog id="help" class="help mk-panel">
   <h2>How PrintOptimizer works</h2>
   <p>PrintOptimizer looks at a model the way a slicer will, finds the parts that will print badly, and helps you fix them for the way you'll use the part. Everything runs in your browser. Your files never leave your computer.</p>
-  <h3>What this first version does</h3>
+  <h3>What it does now</h3>
   <ul>
-    <li><strong>Opens STL and 3MF</strong>, including OrcaSlicer, Snapmaker Orca, Bambu Studio and PrusaSlicer projects with paint.</li>
-    <li><strong>Shows overhangs</strong> as a heat map against your printer's limit.</li>
-    <li><strong>Sets the orientation:</strong> click the face that goes on the bed, turn the part, or let it suggest the best sides.</li>
-    <li><strong>Saves safely:</strong> a 3MF keeps its colors, paint, plates and slicer settings, because only the part's position changes. Every export is read back and checked.</li>
+    <li><strong>Opens STL and 3MF</strong>, including OrcaSlicer, Snapmaker Orca, Bambu Studio and PrusaSlicer projects with paint and several build plates.</li>
+    <li><strong>Shows overhangs</strong> as a heat map against your printer's limit. Short bridges, faces hidden between parts and sideways holes are counted separately, so the map shows what will really print badly.</li>
+    <li><strong>Finds sideways holes</strong> and asks what each one is for, then reshapes it as a teardrop, flat-top teardrop or diamond, or turns the part so the hole is upright. Undo takes any change back.</li>
+    <li><strong>Sets the orientation:</strong> click the face that goes on the bed, turn or tilt the part 45°, or let it suggest the best sides.</li>
+    <li><strong>Saves safely:</strong> a 3MF keeps its colors, paint, plates and slicer settings. Only the parts you changed are rewritten, and every export is read back and checked.</li>
   </ul>
-  <h3>Coming next</h3>
-  <p>Sideways holes (teardrop, diamond, flat top and more), fin supports, chamfers, pins and fits, and replacing screws and nuts with printed parts or joints that need none.</p>
+  <h3>Roadmap</h3>
+  <ol class="roadmap">
+    <li><span class="done">Done:</span> open, view, orient and save STL and 3MF.</li>
+    <li><span class="done">Done:</span> sideways holes.</li>
+    <li><span class="now">Next:</span> orientation for strength and fin supports, built on support-fins, plus mouse ears for parts tilted 45°.</li>
+    <li>Counterbores and bottom edges (chamfer instead of fillet).</li>
+    <li>Fits and clearances for PLA, PETG, ASA-CF and TPU.</li>
+    <li>Replace the hardware: printed bolts, nuts, pins and rivets, or joints that need none.</li>
+    <li>A library of pins, latches and snap fits.</li>
+    <li>Deeper checks: thin walls, small features, print-in-place gaps.</li>
+    <li>Release polish, then STEP files.</li>
+  </ol>
   <h3>Credits</h3>
   <ul>
     <li>Design-for-printing techniques from Slant 3D, including
@@ -152,7 +180,8 @@
       <a href="https://www.youtube.com/watch?v=3BIvSiuQVWQ" rel="noopener">10 Ways to Make Perfect 3D Printed Holes</a> and
       <a href="https://www.youtube.com/watch?v=Bd7Yyn61XWQ" rel="noopener">Design Better Holes</a>. PrintOptimizer is an independent project, not made or endorsed by Slant 3D.</li>
     <li>Fin supports will build on <a href="https://github.com/gittrahan/support-fins" rel="noopener">support-fins</a> by Matthew Trahan (MIT).</li>
-    <li>Built with <a href="https://threejs.org" rel="noopener">three.js</a> and <a href="https://github.com/101arrowz/fflate" rel="noopener">fflate</a>.</li>
+    <li>The flat-topped teardrop is nophead's design from the RepRap community.</li>
+    <li>Built with <a href="https://threejs.org" rel="noopener">three.js</a>, <a href="https://github.com/101arrowz/fflate" rel="noopener">fflate</a> and <a href="https://github.com/elalish/manifold" rel="noopener">Manifold</a> (Apache-2.0) for the cuts.</li>
   </ul>
   <div class="btn-row"><button id="help-close" class="mk-btn primary">Close</button></div>
 </dialog>

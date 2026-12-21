@@ -12,6 +12,9 @@ import { Placement } from '../js/placement.js';
 import { makeSample } from '../js/sample.js';
 import { boxMesh, orcaStyle3mf, twoPlate3mf } from './fixtures.js';
 import { plateShift } from '../vendor/mesh-kit/src/plates.js';
+import { makeSampleWithHoles } from '../js/sample.js';
+import { findAllHoles, upOf, holeStatus, applyHoleFixes, matchingHoles, sizeOptions } from '../js/hole-work.js';
+import { invert12, transformPositions } from '../vendor/mesh-kit/src/transform.js';
 
 let failed = 0, passed = 0;
 async function test(/** @type {string} */ name, /** @type {() => unknown} */ fn) {
@@ -125,6 +128,65 @@ await test('two-plate 3MF: each plate lands on the bed, untouched export reads b
   assert(back2.plates?.[1].objects.join() === '1,2', 'still on plate 2');
   const b = pl.bounds(2);
   assert(b.min[0] > 324 && b.max[0] < 324 + 270, 'turned object stays on plate 2 ' + b.min[0]);
+});
+
+await test('sample holes: the sideways one needs fixing, the upright one prints round', async () => {
+  const m = await makeSampleWithHoles();
+  const pl = new Placement(m, BED);
+  const holes = findAllHoles(m);
+  assert(holes.length === 2, 'two holes, got ' + holes.length);
+  const st = holes.map((f) => holeStatus(f.hole, upOf(pl.mats[0]), 45)).sort().join();
+  assert(st === 'fine,needs', st);
+  // Tilting 45 degrees puts the sideways hole right at the limit, which prints.
+  pl.turn(0, [0, 1, 0], 45);
+  const side = holes.find((f) => Math.abs(f.hole.axis[0]) > 0.9);
+  assert(side && holeStatus(side.hole, upOf(pl.mats[0]), 45) === 'fine', 'tilted hole prints');
+});
+
+await test('teardrop cut: hole becomes shaped, orientation kept, undo model untouched', async () => {
+  const m = await makeSampleWithHoles();
+  const pl = new Placement(m, BED);
+  pl.turn(0, [0, 0, 1], 90);
+  const holes = findAllHoles(m);
+  const status = (/** @type {any} */ f) => holeStatus(f.hole, upOf(pl.mats[f.object]), 45);
+  const need = holes.filter((f) => status(f) === 'needs');
+  assert(matchingHoles(need[0], holes, status).length === 1, 'one match');
+  const res = await applyHoleFixes(m, need.map((f) => ({ found: f, shape: 'teardrop', radius: f.hole.radius, up: upOf(pl.mats[0]) })), new Map());
+  assert(res.removed > 0.5 && res.removed < 5, 'removed ' + res.removed);
+  const pl2 = pl.withModel(res.model);
+  assert(pl2.mats[0].join() === pl.mats[0].join(), 'orientation kept');
+  const after = findAllHoles(res.model);
+  assert(after.filter((f) => holeStatus(f.hole, upOf(pl2.mats[0]), 45) === 'needs').length === 0, 'nothing left to fix');
+  assert(after.some((f) => f.hole.shaped), 'shaped hole found');
+  assert(m.indices.length !== res.model.indices.length && findAllHoles(m).length === 2, 'old model untouched');
+  assert(sizeOptions('bolt', 3.4).find((o) => o.value === 'M3')?.ok && !sizeOptions('bolt', 3.4).find((o) => o.value === 'M2')?.ok, 'sizes');
+});
+
+await test('3MF with a reshaped part saves and reads back with the new mesh and the same plates', async () => {
+  const sample = await makeSampleWithHoles();
+  const made = await write3mf(sample, { appName: 'test' });
+  const bytes = new Uint8Array(await made.blob.arrayBuffer());
+  const m = await loadModel(src(bytes), 's.3mf');
+  const pl = new Placement(m, BED);
+  const need = findAllHoles(m).filter((f) => holeStatus(f.hole, upOf(pl.mats[f.object]), 45) === 'needs');
+  assert(need.length === 1 && m.parts[0].source?.whole, 'editable hole');
+  const res = await applyHoleFixes(m, need.map((f) => ({ found: f, shape: 'flatTop', radius: f.hole.radius, up: [0, 0, 1] })), new Map());
+  const em = res.model;
+  const edits = [...res.origins.entries()].map(([pi, source]) => {
+    const p = em.parts[pi];
+    const s = /** @type {any} */ (p.source);
+    const indices = em.indices.slice(p.firstFace * 3, (p.firstFace + p.faceCount) * 3);
+    for (let i = 0; i < indices.length; i++) indices[i] -= p.firstVertex;
+    return { path: s.path, objectId: s.objectId, positions: transformPositions(invert12(s.matrix), em.positions, p.firstVertex, p.firstVertex + p.vertexCount), indices, source };
+  });
+  const out = writePackageWithTransforms(openPackage(bytes), new Map(), edits);
+  const back = await loadModel(src(out), 'o.3mf');
+  assert(back.indices.length === em.indices.length, 'triangle count');
+  let worst = 0;
+  for (let i = 0; i < em.positions.length; i++) worst = Math.max(worst, Math.abs(em.positions[i] - back.positions[i]));
+  assert(worst < 1e-4, 'positions ' + worst);
+  const left = findAllHoles(back).filter((f) => holeStatus(f.hole, upOf(pl.mats[f.object]), 45) === 'needs');
+  assert(left.length === 0, 'fixed in the file');
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

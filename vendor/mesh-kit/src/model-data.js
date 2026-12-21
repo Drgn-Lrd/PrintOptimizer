@@ -18,6 +18,15 @@ export const MAX_FILAMENTS = 16;
  * @property {number} firstVertex
  * @property {number} vertexCount
  * @property {number} extruder default filament (1-based) used by unpainted faces
+ * @property {PartSource} [source] 3MF only: where the part's mesh lives in the file
+ */
+
+/**
+ * @typedef {object} PartSource
+ * @property {string} path model file inside the 3MF (e.g. 3D/Objects/object_6.model)
+ * @property {number} objectId id of the <object> that holds the mesh
+ * @property {number[]} matrix mesh coordinates to loaded coordinates (12 values, file order)
+ * @property {boolean} whole the part is that object's whole mesh (not a PrusaSlicer face range)
  */
 
 /**

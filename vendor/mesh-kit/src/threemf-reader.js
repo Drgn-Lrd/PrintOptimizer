@@ -733,7 +733,7 @@ function assemble(files, mainKey, settings, name, warnings) {
         } else maxState = Math.max(maxState, state);
       }
     }
-    parts.push({ name: s.name, objectIndex: s.objectIndex, firstFace: fBase, faceCount: s.f1 - s.f0, firstVertex: vBase, vertexCount: vc, extruder: s.extruder });
+    parts.push({ name: s.name, objectIndex: s.objectIndex, firstFace: fBase, faceCount: s.f1 - s.f0, firstVertex: vBase, vertexCount: vc, extruder: s.extruder, source: { path: s.file.path, objectId: s.obj.id, matrix: s.m.slice(), whole: s.f0 === 0 && s.f1 === s.obj.fCount } });
     vBase += vc;
     fBase += s.f1 - s.f0;
   });
