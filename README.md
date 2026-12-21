@@ -7,7 +7,7 @@ It's built on design-for-printing techniques that Slant 3D shares openly, plus o
 each credited in the app under **How it works**. PrintOptimizer is an independent project, not made or
 endorsed by Slant 3D.
 
-## What works now (milestones 1 and 2)
+## What works now (milestones 1 to 3)
 
 - Opens STL and 3MF files, including OrcaSlicer, Snapmaker Orca, Bambu Studio and PrusaSlicer projects with paint.
 - Shows the model on your printer's bed (Snapmaker U1 by default) with an overhang heat map.
@@ -15,7 +15,13 @@ endorsed by Slant 3D.
 - Printer profile: bed size, nozzle, layer height, overhang limit, longest bridge, material.
 - Orientation: click the face that goes on the bed, turn the part 90°, or ask for suggestions ranked by
   overhang, bed contact and height.
-- Tilt a part 45° around X or Y, the build angle Slant 3D often uses.
+- Tilt a part 45° around X or Y, the build angle Slant 3D often uses, or turn it in steps down to 5°.
+- Strength: say which way a part is pulled in use, and it says whether the layers run with that pull or across it,
+  and can turn it to the strongest pose that still prints well.
+- Fin supports and bed pads: thin breakaway walls under overhangs and beside tilted parts, and a thin pad that keeps
+  a part standing on an edge stuck to the bed. In a 3MF they're saved as their own parts (Support fins, Bed pad), so
+  they can be deleted in the slicer. Both come from [support-fins](https://github.com/gittrahan/support-fins).
+- Undo for every turn, tilt and hole change.
 - Checks: overhangs past the limit, bed contact, watertight mesh, fits the bed. Short flat ceilings that
   will bridge, faces hidden between parts, and sideways holes are counted separately.
 - Sideways holes: every round hole is found and judged against the way the part sits. Pick one, say what
@@ -37,7 +43,7 @@ Milestones:
 
 1. Foundations (done)
 2. Sideways holes (done)
-3. Orientation for strength and fin supports
+3. Orientation for strength and fin supports (done)
 4. Counterbores, lead-in chamfers on hole ends, and bottom edges
 5. Fits and clearances, with a calibration print
 6. Replace the hardware
@@ -60,10 +66,13 @@ any local web server (browsers block JavaScript modules opened straight from a f
 | `js/placement.js` | Where each part sits; orientation changes never touch the mesh |
 | `js/hole-work.js` | Finding sideways holes, what each is for, and cutting the new shapes |
 | `js/sample.js` | The built-in sample bracket |
+| `js/fin-work.js`, `js/fin-worker.js` | Fins, bed pads and the strength check, through support-fins |
+| `vendor/support-fins/` | The [support-fins](https://github.com/gittrahan/support-fins) engine by gittrahan, MIT, copied unchanged (see its README) |
 | `js/load-worker.js` | Reads files in the background |
 | `vendor/mesh-kit/` | Pinned copy of [mesh-kit](https://github.com/Drgn-Lrd/mesh-kit), the code shared with MeshPainter (version in `VERSION`) |
 | `tests/` | `node tests/run.mjs` |
 
 ## License
 
-GPL-3.0. Bundled libraries keep their own licenses (three.js and fflate are MIT, Manifold is Apache-2.0).
+GPL-3.0. Bundled code keeps its own license: three.js, fflate and support-fins are MIT, Manifold is Apache-2.0, and
+support-fins' Clipper library is under the Boost Software License.

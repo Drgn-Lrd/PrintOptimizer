@@ -1,8 +1,8 @@
 /* PrintOptimizer layout. Colors come from mesh-kit's theme.css. */
 [hidden] { display: none !important; }
-:root { --hole: #7b4e80; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --hole: #b98bbd; } }
-:root[data-theme=dark] { --hole: #b98bbd; }
+:root { --hole: #7b4e80; --fin: #9c7a45; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --hole: #b98bbd; --fin: #c9a66b; } }
+:root[data-theme=dark] { --hole: #b98bbd; --fin: #c9a66b; }
 body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow: hidden; }
 
 .topbar {
@@ -55,7 +55,7 @@ body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow
 .seg:disabled { opacity: .5; cursor: default; }
 .legend { position: absolute; left: .6rem; bottom: .6rem; display: flex; gap: .9rem; flex-wrap: wrap; padding: .35rem .7rem; font-size: .82rem; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
 .sw { display: inline-block; width: .8rem; height: .8rem; border-radius: 3px; margin-right: .35rem; vertical-align: -1px; }
-.sw.over { background: var(--warn); } .sw.hole { background: var(--hole); } .sw.sel { background: var(--accent); } .sw.near { background: var(--wip); } .sw.ok { background: var(--ok); } .sw.bed { background: var(--steel); }
+.sw.over { background: var(--warn); } .sw.hole { background: var(--hole); } .sw.fin { background: var(--fin); } .sw.sel { background: var(--accent); } .sw.near { background: var(--wip); } .sw.ok { background: var(--ok); } .sw.bed { background: var(--steel); }
 .pick-hint { position: absolute; top: 3.4rem; right: .6rem; padding: .4rem .7rem; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-size: .88rem; }
 .empty { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .empty-card { pointer-events: auto; text-align: center; padding: 1.4rem 1.6rem; max-width: 360px; }
@@ -126,3 +126,12 @@ body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow
 .roadmap li { margin: .15rem 0; }
 .roadmap .done { color: var(--ok); font-weight: 600; }
 .roadmap .now { color: var(--wip); font-weight: 600; }
+
+/* supports and strength */
+.fin-result { margin: .5rem 0 0; font-size: .86rem; }
+.fin-result.warn { color: var(--warn); }
+.subhead { margin: .9rem 0 .3rem; font-size: .92rem; }
+.verdict { margin: .4rem 0 0; font-size: .86rem; }
+.verdict.good { color: var(--ok); } .verdict.mixed { color: var(--wip); } .verdict.poor { color: var(--warn); }
+.inline-field { display: flex; align-items: center; gap: .4rem; font-size: .85rem; color: var(--muted); margin-top: .5rem; }
+.inline-field select { width: auto; }

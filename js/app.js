@@ -22,6 +22,7 @@ import { saveBlob } from '../vendor/mesh-kit/src/save-file.js';
 import { SUBDIV } from '../vendor/mesh-kit/src/model-data.js';
 import { plateShift } from '../vendor/mesh-kit/src/plates.js';
 import { mul12, translation12, invert12, transformPositions, rotationBetween } from '../vendor/mesh-kit/src/transform.js';
+import { weldSoup } from '../vendor/mesh-kit/src/threemf-package.js';
 
 /** @typedef {import('../vendor/mesh-kit/src/model-data.js').ModelData} ModelData */
 /** @typedef {import('../vendor/mesh-kit/src/overhang.js').OverhangResult} OverhangResult */
@@ -29,7 +30,7 @@ import { mul12, translation12, invert12, transformPositions, rotationBetween } f
 /** @typedef {import('./hole-work.js').FoundHole} FoundHole */
 /** @typedef {import('./hole-work.js').FixShape} FixShape */
 
-export const VERSION = '0.2.1';
+export const VERSION = '0.3.0';
 
 /**
  * @typedef {object} PlateView
@@ -64,8 +65,16 @@ const state = {
   choice: { purpose: 'hinge', size: 'keep', custom: 0, shape: /** @type {FixShape | 'upright' | 'leave'} */ ('flatTop') },
   /** @type {Map<number, Int32Array>} per edited part: triangle -> triangle in the file as opened */
   origins: new Map(),
-  /** @type {{ model: ModelData, holes: FoundHole[], origins: Map<number, Int32Array>, label: string }[]} */
+  /** @type {{ label: string, mats: number[][], model?: ModelData, holes?: FoundHole[], origins?: Map<number, Int32Array> }[]} */
   undo: [],
+  /** bumps whenever the mesh changes, so fins built on the old mesh are dropped */
+  modelRev: 0,
+  /** @type {Map<number, { res: import('./fin-work.js').FinResult, key: string }>} fins per object */
+  fins: new Map(),
+  /** @type {string} */
+  finNote: '',
+  /** @type {Map<number, 'x' | 'y' | 'z'>} the way each object is pulled in use, in its own axes */
+  loadDir: new Map(),
   /** @type {PlateView[]} */
   plates: [],
   plate: 0,
@@ -169,6 +178,10 @@ function showModel(model, file) {
   state.placement = new Placement(model, { bedX: state.profile.bedX, bedY: state.profile.bedY });
   state.undo = [];
   state.origins = new Map();
+  state.fins = new Map();
+  state.finNote = '';
+  state.loadDir = new Map();
+  state.modelRev++;
   state.leftRound = new Set();
   state.selHole = null;
   buildPlates();
@@ -305,9 +318,12 @@ function refresh() {
   });
   recolor();
   renderPlates();
+  syncFins();
   renderFindings(world);
   renderHoles();
   renderOrientation();
+  renderSupports();
+  renderStrength();
   renderViewButtons();
   for (const el of document.querySelectorAll('[data-needs-model]')) /** @type {HTMLButtonElement} */ (el).disabled = state.busy;
 }
@@ -673,8 +689,7 @@ async function applyHoleChoice(all) {
   setBusy(true, targets.length > 1 ? `Reshaping ${targets.length} holes` : 'Reshaping the hole');
   try {
     const res = await applyHoleFixes(m, fixes, state.origins);
-    state.undo.push({ model: m, holes: state.holes, origins: state.origins, label: `${SHAPE_INFO[shape].label.toLowerCase()} on ${targets.length} hole${targets.length === 1 ? '' : 's'}` });
-    if (state.undo.length > 20) state.undo.shift();
+    pushUndo(`${SHAPE_INFO[shape].label.toLowerCase()} on ${targets.length} hole${targets.length === 1 ? '' : 's'}`, { model: m, holes: state.holes, origins: state.origins });
     swapModel(res.model);
     state.origins = res.origins;
     const changed = new Set(res.parts);
@@ -699,17 +714,35 @@ function swapModel(model) {
   const pl = /** @type {Placement} */ (state.placement);
   state.model = model;
   state.placement = pl.withModel(model);
+  state.modelRev++;
   buildTopology();
   viewer.setModel(model, state.placement.ranges);
 }
 
-function undoHoles() {
+/**
+ * Remember the state before a change, for Undo: every object's pose, and the
+ * mesh when the change cuts it.
+ * @param {string} label
+ * @param {{ model: ModelData, holes: FoundHole[], origins: Map<number, Int32Array> }} [mesh]
+ */
+function pushUndo(label, mesh) {
+  const pl = state.placement;
+  if (!pl) return;
+  state.undo.push({ label, mats: pl.mats.map((m) => [...m]), ...(mesh ?? {}) });
+  if (state.undo.length > 30) state.undo.shift();
+}
+
+function undoLast() {
   const u = state.undo.pop();
-  if (!u) return;
-  swapModel(u.model);
-  state.holes = u.holes;
-  state.origins = u.origins;
-  state.selHole = null;
+  if (!u || !state.placement) return;
+  if (u.model) {
+    swapModel(u.model);
+    state.holes = /** @type {FoundHole[]} */ (u.holes);
+    state.origins = /** @type {Map<number, Int32Array>} */ (u.origins);
+    state.selHole = null;
+  }
+  state.placement.mats = u.mats.map((m) => [...m]);
+  state.suggestions = [];
   refresh();
   toast(`Undone: ${u.label}.`, 'ok');
 }
@@ -723,6 +756,7 @@ function turnHoleUpright() {
   const a = f.hole.axis;
   const w = [a[0] * r[0] + a[1] * r[3] + a[2] * r[6], a[0] * r[1] + a[1] * r[4] + a[2] * r[7], a[0] * r[2] + a[1] * r[5] + a[2] * r[8]];
   const dir = w[2] >= 0 ? w : w.map((x) => -x);
+  pushUndo('turn the part so a hole is upright');
   pl.rotate(f.object, rotationBetween(dir, [0, 0, 1]));
   state.suggestions = [];
   refresh();
@@ -736,6 +770,223 @@ function leaveHoleRound() {
   const next = state.holes.find((h) => state.plateOf[h.object] === state.plate && statusOf(h) === 'needs');
   state.selHole = next ? next.id : null;
   refresh();
+}
+
+// ---------- supports (fins and bed pads, from support-fins) ----------
+
+/** @param {number} i object */
+function finKey(i) {
+  const pl = /** @type {Placement} */ (state.placement);
+  return `${state.modelRev}|${pl.mats[i].map((x) => x.toFixed(6)).join(',')}`;
+}
+
+/** Drop fins whose part has turned or been reshaped, and place the rest on their plate. */
+function syncFins() {
+  for (const [i, f] of state.fins) {
+    if (f.key !== finKey(i)) {
+      state.fins.delete(i);
+      viewer.setExtra(i, null);
+      state.finNote = 'The fins were removed because the part moved or changed. Add them again for the new pose.';
+      continue;
+    }
+    const p = state.plates[state.plateOf[i]];
+    const mesh = viewer.extras.get(i);
+    if (mesh && p) mesh.position.set(p.dx, p.dy, 0);
+    viewer.setExtraVisible(i, state.plateOf[i] === state.plate);
+  }
+  $('legend-fin').hidden = ![...state.fins].some(([i, f]) => state.plateOf[i] === state.plate && f.res.fins.length + f.res.pad.length > 0);
+}
+
+/** @param {number} i object @returns {Float32Array} its triangles on the bed, three vertices each */
+function objectSoup(i, world) {
+  const m = /** @type {ModelData} */ (state.model);
+  const r = /** @type {Placement} */ (state.placement).ranges[i];
+  const soup = new Float32Array((r.f1 - r.f0) * 9);
+  for (let f = r.f0; f < r.f1; f++) {
+    for (let k = 0; k < 3; k++) {
+      const v = m.indices[f * 3 + k] * 3;
+      soup.set(world.subarray(v, v + 3), (f - r.f0) * 9 + k * 3);
+    }
+  }
+  return soup;
+}
+
+let finJob = 0;
+/**
+ * Run the fin build in a worker; fall back to this thread where workers can't load modules.
+ * @param {Float32Array} soup
+ * @param {object} opts
+ * @returns {Promise<import('./fin-work.js').FinResult>}
+ */
+function runFinBuild(soup, opts) {
+  return new Promise((resolve, reject) => {
+    let w;
+    try {
+      w = new Worker(new URL('./fin-worker.js', import.meta.url), { type: 'module' });
+    } catch {
+      import('./fin-work.js').then((mod) => resolve(mod.buildFinsFor(soup, /** @type {any} */ (opts))), reject);
+      return;
+    }
+    const id = ++finJob;
+    w.onmessage = (e) => {
+      w.terminate();
+      if (e.data.id !== id) return;
+      if (e.data.error) reject(new Error(e.data.error));
+      else resolve(e.data.result);
+    };
+    w.onerror = (e) => {
+      w.terminate();
+      // A browser that can't start a module worker still builds, just on this thread.
+      import('./fin-work.js').then((mod) => resolve(mod.buildFinsFor(soup, /** @type {any} */ (opts))), () => reject(new Error(e.message || 'The fin builder could not start.')));
+    };
+    w.postMessage({ id, soup, opts });
+  });
+}
+
+async function addFins() {
+  const m = state.model;
+  const pl = state.placement;
+  if (!m || !pl || state.busy) return;
+  const i = state.object;
+  const soup = objectSoup(i, pl.worldPositions());
+  const pad = /** @type {any} */ (/** @type {HTMLSelectElement} */ ($('pad-style')).value);
+  setBusy(true, `Building fins for ${m.objects[i].name}`);
+  try {
+    const res = await runFinBuild(soup, { limit: state.profile.overhang, layer: state.profile.layer, nozzle: state.profile.nozzle, pad });
+    state.fins.set(i, { res, key: finKey(i) });
+    state.finNote = '';
+    const all = new Float32Array(res.fins.length + res.pad.length);
+    all.set(res.fins, 0);
+    all.set(res.pad, res.fins.length);
+    const p = state.plates[state.plateOf[i]];
+    viewer.setExtra(i, all.length ? all : null, p?.dx ?? 0, p?.dy ?? 0);
+    refresh();
+    toast(res.count || res.pad.length ? 'Fins added. They show in a bronze color.' : 'This part needs no fins as it sits now.', 'ok');
+  } catch (e) {
+    toast(`Fins couldn't be built: ${e instanceof Error ? e.message : e}`, 'warn');
+  } finally {
+    setBusy(false);
+  }
+}
+
+function clearFins() {
+  state.fins.delete(state.object);
+  viewer.setExtra(state.object, null);
+  state.finNote = '';
+  refresh();
+}
+
+function renderSupports() {
+  const m = state.model;
+  const out = $('fin-result');
+  const f = state.fins.get(state.object);
+  $('btn-fins-clear').hidden = !f;
+  $('btn-fins').textContent = f ? 'Rebuild fins for this object' : 'Add fins to this object';
+  if (!m) return;
+  if (!f) {
+    out.hidden = !state.finNote;
+    out.textContent = state.finNote;
+    out.className = 'fin-result';
+    return;
+  }
+  const r = f.res;
+  const parts = [];
+  parts.push(r.count ? `${r.count} fin${r.count === 1 ? '' : 's'} with ${r.tines} tine${r.tines === 1 ? '' : 's'}` : 'No fins needed as it sits now');
+  if (r.pad.length) parts.push('a bed pad');
+  let text = parts.join(' and ') + '.';
+  if (r.unserved) text += ` ${r.unserved} overhang area${r.unserved === 1 ? '' : 's'} can't be reached from the bed, so ${r.unserved === 1 ? 'it needs' : 'they need'} slicer support or another pose.`;
+  let warn = !!r.unserved;
+  if (r.seating?.kind === 'point') {
+    text += ' The part balances on a point, so no support can hold it. Turn it onto a face or an edge.';
+    warn = true;
+  } else if (r.seating?.kind === 'edge') {
+    text += ' The part stands on an edge, so keep the bed pad on.';
+  }
+  out.hidden = false;
+  out.textContent = text;
+  out.className = 'fin-result' + (warn ? ' warn' : '');
+}
+
+// ---------- strength (load direction, from support-fins) ----------
+
+const QUALITY_TEXT = {
+  good: 'The pull runs along the layers, the strong direction.',
+  mixed: 'The pull crosses the layers at a slant: stronger than straight across, weaker than along them.',
+  poor: 'The pull runs straight across the layers, where prints split first.',
+};
+
+/** @param {'x' | 'y' | 'z'} a */
+const axisVec = (a) => (a === 'x' ? [1, 0, 0] : a === 'y' ? [0, 1, 0] : [0, 0, 1]);
+
+/** @type {typeof import('./fin-work.js') | null} */
+let finMod = null;
+async function finModule() {
+  finMod ??= await import('./fin-work.js');
+  return finMod;
+}
+
+async function renderStrength() {
+  const pl = state.placement;
+  const sel = /** @type {HTMLSelectElement} */ ($('load-dir'));
+  const dir = state.loadDir.get(state.object);
+  sel.value = dir ?? '';
+  const v = $('strength-verdict');
+  const btn = $('btn-strong');
+  if (!pl || !dir) {
+    v.hidden = true;
+    btn.hidden = true;
+    return;
+  }
+  const d = axisVec(dir);
+  const m = pl.mats[state.object];
+  const w = [0, 1, 2].map((j) => d[0] * m[j] + d[1] * m[3 + j] + d[2] * m[6 + j]);
+  const l = Math.hypot(w[0], w[1], w[2]) || 1;
+  try {
+    const mod = await finModule();
+    const res = mod.strengthVerdict(w.map((x) => x / l));
+    if (!res) return;
+    v.hidden = false;
+    v.textContent = QUALITY_TEXT[/** @type {'good' | 'mixed' | 'poor'} */ (res.quality)] ?? '';
+    v.className = `verdict ${res.quality}`;
+    btn.hidden = res.quality === 'good';
+  } catch (e) {
+    v.hidden = false;
+    v.textContent = `The strength check couldn't load: ${e instanceof Error ? e.message : e}`;
+  }
+}
+
+async function turnStrongest() {
+  const m = state.model;
+  const pl = state.placement;
+  const dir = state.loadDir.get(state.object);
+  if (!m || !pl || !dir) return;
+  const i = state.object;
+  const r = pl.ranges[i];
+  const soup = new Float32Array((r.f1 - r.f0) * 9);
+  for (let f = r.f0; f < r.f1; f++) {
+    for (let k = 0; k < 3; k++) {
+      const v = m.indices[f * 3 + k] * 3;
+      soup.set(m.positions.subarray(v, v + 3), (f - r.f0) * 9 + k * 3);
+    }
+  }
+  setBusy(true, 'Looking for the strongest pose that prints well');
+  try {
+    const mod = await finModule();
+    const best = mod.strongestPose(soup, axisVec(dir), state.profile.overhang);
+    if (!best) {
+      toast('No printable pose is stronger than this one.', 'ok');
+      return;
+    }
+    pushUndo('turn to the strongest pose');
+    pl.setRotation(i, best.mat);
+    state.suggestions = [];
+    refresh();
+    toast(`Turned. ${QUALITY_TEXT[/** @type {'good' | 'mixed' | 'poor'} */ (best.quality)] ?? ''} Undo takes it back.`, 'ok');
+  } catch (e) {
+    toast(`The strength check couldn't run: ${e instanceof Error ? e.message : e}`, 'warn');
+  } finally {
+    setBusy(false);
+  }
 }
 
 // ---------- orientation actions ----------
@@ -757,6 +1008,7 @@ function suggest() {
 function applySuggestion(i) {
   const c = state.suggestions[i];
   if (!c || !state.placement) return;
+  pushUndo('use a suggested side');
   state.placement.layFlatLoaded(state.object, c.down);
   refresh();
   toast(`Turned to: ${describeDown(c.down).toLowerCase()}.`, 'ok');
@@ -773,7 +1025,8 @@ async function exportStl() {
   const m = state.model;
   const pl = state.placement;
   if (!m || !pl) return;
-  const bytes = writeStl(pl.worldPositions(), m.indices, { header: `PrintOptimizer ${VERSION}` });
+  const withFins = modelWithSupports(m, pl.worldPositions());
+  const bytes = writeStl(withFins.positions, withFins.indices, { header: `PrintOptimizer ${VERSION}` });
   const res = await saveBlob(new Blob([bytes], { type: 'model/stl' }), `${baseName()}-optimized.stl`);
   toast(res.message, res.ok ? 'ok' : 'warn');
 }
@@ -788,9 +1041,9 @@ async function export3mf() {
     let blob;
     if (m.format === '3mf' && state.file) {
       const pkg = openPackage(new Uint8Array(await state.file.arrayBuffer()));
-      blob = new Blob([writePackageWithTransforms(pkg, pl.buildTransforms(), meshEdits())], { type: 'model/3mf' });
+      blob = new Blob([writePackageWithTransforms(pkg, pl.buildTransforms(), meshEdits(), partAdds())], { type: 'model/3mf' });
     } else {
-      const res = await write3mf({ ...m, positions: pl.worldPositions() }, { appName: `PrintOptimizer ${VERSION}`, onProgress: setProgress });
+      const res = await write3mf(modelWithSupports(m, pl.worldPositions()), { appName: `PrintOptimizer ${VERSION}`, onProgress: setProgress });
       blob = res.blob;
     }
     const check = await verify(blob);
@@ -819,6 +1072,66 @@ function meshEdits() {
 }
 
 /**
+ * Fins and bed pads as new parts of their objects in the 3MF, in each
+ * object's own coordinates (undo the placement, then the build item).
+ */
+function partAdds() {
+  const m = /** @type {ModelData} */ (state.model);
+  const pl = /** @type {Placement} */ (state.placement);
+  /** @type {import('../vendor/mesh-kit/src/threemf-package.js').PartAdd[]} */
+  const out = [];
+  for (const [i, f] of state.fins) {
+    const o = m.objects[i];
+    if (o.objectId === undefined || !o.transform) continue;
+    const back = mul12(invert12(pl.mats[i]), invert12(o.transform));
+    for (const [soup, name] of /** @type {const} */ ([[f.res.fins, 'Support fins'], [f.res.pad, 'Bed pad']])) {
+      if (!soup.length) continue;
+      const w = weldSoup(soup);
+      out.push({ objectId: o.objectId, name, positions: transformPositions(back, w.positions), indices: w.indices });
+    }
+  }
+  return out;
+}
+
+/**
+ * The model with every object's fins and bed pad added as objects of their
+ * own, for STL export and for 3MFs written from scratch.
+ * @param {ModelData} m
+ * @param {Float32Array} world placed positions
+ * @returns {ModelData}
+ */
+function modelWithSupports(m, world) {
+  if (!state.fins.size) return { ...m, positions: world };
+  const extra = [];
+  for (const [i, f] of state.fins) {
+    const both = new Float32Array(f.res.fins.length + f.res.pad.length);
+    both.set(f.res.fins, 0);
+    both.set(f.res.pad, f.res.fins.length);
+    if (both.length) extra.push({ name: `${m.objects[i].name} supports`, ...weldSoup(both) });
+  }
+  const V = world.length / 3 + extra.reduce((a, e) => a + e.positions.length / 3, 0);
+  const F = m.indices.length / 3 + extra.reduce((a, e) => a + e.indices.length / 3, 0);
+  const positions = new Float32Array(V * 3);
+  positions.set(world, 0);
+  const indices = new Uint32Array(F * 3);
+  indices.set(m.indices, 0);
+  const parts = m.parts.slice();
+  const objects = m.objects.slice();
+  let v0 = world.length / 3, f0 = m.indices.length / 3;
+  for (const e of extra) {
+    positions.set(e.positions, v0 * 3);
+    for (let k = 0; k < e.indices.length; k++) indices[f0 * 3 + k] = e.indices[k] + v0;
+    objects.push({ name: e.name, firstPart: parts.length, partCount: 1 });
+    parts.push({ name: e.name, objectIndex: objects.length - 1, firstFace: f0, faceCount: e.indices.length / 3, firstVertex: v0, vertexCount: e.positions.length / 3, extruder: 1 });
+    v0 += e.positions.length / 3;
+    f0 += e.indices.length / 3;
+  }
+  const faceState = new Uint8Array(F);
+  faceState.set(m.faceState, 0);
+  return { ...m, positions, indices, faceState, parts, objects, stats: { ...m.stats, faces: F, vertices: V } };
+}
+
+/**
  * Read the export back and compare it with what's on screen.
  * @param {Blob} blob
  * @returns {Promise<string>}
@@ -828,6 +1141,7 @@ async function verify(blob) {
   const pl = /** @type {Placement} */ (state.placement);
   setProgress('Checking the export', 0, 1);
   const back = await loadModel(blobSource(blob), 'check.3mf');
+  if (state.fins.size) return back.indices.length >= m.indices.length ? 'Read back with the fins as their own parts.' : 'Check: some triangles are missing, so look it over in the slicer.';
   if (back.indices.length !== m.indices.length) return 'Check: the triangle count changed, so look it over in the slicer.';
   const world = pl.exportPositions();
   let worst = 0;
@@ -984,6 +1298,8 @@ $('object-select').addEventListener('change', (e) => {
   state.object = Number(/** @type {HTMLSelectElement} */ (e.target).value) || 0;
   state.suggestions = [];
   renderOrientation();
+  renderSupports();
+  renderStrength();
 });
 $('btn-pick').addEventListener('click', () => {
   state.picking = !state.picking;
@@ -993,6 +1309,7 @@ $('btn-pick').addEventListener('click', () => {
 viewer.onPick = (hit) => {
   if (!state.picking || !hit || !state.placement) return;
   state.object = hit.object;
+  pushUndo('set a face on the bed');
   state.placement.layFlat(hit.object, hit.normal);
   state.picking = false;
   viewer.hideHighlight();
@@ -1009,7 +1326,9 @@ for (const b of document.querySelectorAll('[data-turn]')) {
   b.addEventListener('click', () => {
     if (!state.placement) return;
     const axis = /** @type {HTMLElement} */ (b).dataset.turn;
-    state.placement.turn(state.object, axis === 'x' ? [1, 0, 0] : axis === 'y' ? [0, 1, 0] : [0, 0, 1], 90);
+    const step = Number(/** @type {HTMLSelectElement} */ ($('turn-step')).value) || 90;
+    pushUndo(`turn ${step}\u00b0 around ${axis?.toUpperCase()}`);
+    state.placement.turn(state.object, axis === 'x' ? [1, 0, 0] : axis === 'y' ? [0, 1, 0] : [0, 0, 1], step);
     refresh();
   });
 }
@@ -1017,6 +1336,7 @@ for (const b of document.querySelectorAll('[data-tilt]')) {
   b.addEventListener('click', () => {
     if (!state.placement) return;
     const axis = /** @type {HTMLElement} */ (b).dataset.tilt;
+    pushUndo(`tilt 45\u00b0 around ${axis?.toUpperCase()}`);
     state.placement.turn(state.object, axis === 'x' ? [1, 0, 0] : [0, 1, 0], 45);
     state.suggestions = [];
     refresh();
@@ -1049,9 +1369,19 @@ $('hole-card').addEventListener('click', (e) => {
   else if (act === 'upright') turnHoleUpright();
   else if (act === 'leave') leaveHoleRound();
 });
-$('btn-undo').addEventListener('click', undoHoles);
+$('btn-undo').addEventListener('click', undoLast);
+$('btn-fins').addEventListener('click', addFins);
+$('btn-fins-clear').addEventListener('click', clearFins);
+$('load-dir').addEventListener('change', (e) => {
+  const v = /** @type {HTMLSelectElement} */ (e.target).value;
+  if (v === 'x' || v === 'y' || v === 'z') state.loadDir.set(state.object, v);
+  else state.loadDir.delete(state.object);
+  renderStrength();
+});
+$('btn-strong').addEventListener('click', turnStrongest);
 $('btn-reset').addEventListener('click', () => {
   if (!state.placement) return;
+  pushUndo('reset the orientation');
   state.placement.reset(state.object);
   refresh();
 });

@@ -151,6 +151,22 @@ export class Placement {
   }
 
   /**
+   * Set object i to a rotation of its loaded pose (3MF row-vector form, no
+   * translation), keeping it where it is on the bed and setting it down.
+   * @param {number} i
+   * @param {Mat12} rot
+   */
+  setRotation(i, rot) {
+    const before = this.bounds(i);
+    const cx = (before.min[0] + before.max[0]) / 2;
+    const cy = (before.min[1] + before.max[1]) / 2;
+    this.mats[i] = [...this.initial[i]];
+    this.rotate(i, rot);
+    const after = this.bounds(i);
+    this.mats[i] = mul12(this.mats[i], translation12(cx - (after.min[0] + after.max[0]) / 2, cy - (after.min[1] + after.max[1]) / 2, 0));
+  }
+
+  /**
    * @param {number} i
    * @param {number[]} axis unit vector
    * @param {number} degrees

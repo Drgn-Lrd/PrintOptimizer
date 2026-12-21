@@ -14,7 +14,9 @@ import { boxMesh, orcaStyle3mf, twoPlate3mf } from './fixtures.js';
 import { plateShift } from '../vendor/mesh-kit/src/plates.js';
 import { makeSampleWithHoles } from '../js/sample.js';
 import { findAllHoles, upOf, holeStatus, applyHoleFixes, matchingHoles, sizeOptions } from '../js/hole-work.js';
-import { invert12, transformPositions } from '../vendor/mesh-kit/src/transform.js';
+import { invert12, transformPositions, mul12 } from '../vendor/mesh-kit/src/transform.js';
+import { buildFinsFor, strengthVerdict, strongestPose } from '../js/fin-work.js';
+import { weldSoup } from '../vendor/mesh-kit/src/threemf-package.js';
 
 let failed = 0, passed = 0;
 async function test(/** @type {string} */ name, /** @type {() => unknown} */ fn) {
@@ -187,6 +189,60 @@ await test('3MF with a reshaped part saves and reads back with the new mesh and 
   assert(worst < 1e-4, 'positions ' + worst);
   const left = findAllHoles(back).filter((f) => holeStatus(f.hole, upOf(pl.mats[f.object]), 45) === 'needs');
   assert(left.length === 0, 'fixed in the file');
+});
+
+await test('fins: a part tilted 45 degrees gets fins and a bed pad that stand on the bed beside it', async () => {
+  const m = await makeSampleWithHoles();
+  const pl = new Placement(m, BED);
+  pl.turn(0, [1, 0, 0], 45);
+  const world = pl.worldPositions();
+  const soup = new Float32Array(m.indices.length * 3);
+  for (let i = 0; i < m.indices.length; i++) soup.set(world.subarray(m.indices[i] * 3, m.indices[i] * 3 + 3), i * 3);
+  const r = buildFinsFor(soup, { limit: 45, layer: 0.2, nozzle: 0.4, pad: 'auto' });
+  assert(r.count > 0 && r.fins.length > 0, 'fins built ' + r.count);
+  assert(r.pad.length > 0 && r.seating?.kind === 'edge', 'pad for a part on an edge ' + JSON.stringify(r.seating));
+  const b = pl.bounds(0);
+  let zmin = Infinity, xmin = Infinity, xmax = -Infinity;
+  for (let i = 0; i < r.fins.length; i += 3) { zmin = Math.min(zmin, r.fins[i + 2]); xmin = Math.min(xmin, r.fins[i]); xmax = Math.max(xmax, r.fins[i]); }
+  assert(Math.abs(zmin) < 0.01, 'fins start on the bed ' + zmin);
+  assert(xmin > b.min[0] - 20 && xmax < b.max[0] + 20, 'fins beside the part');
+});
+
+await test('fins save into a slicer 3MF as their own part, under the part where it was turned', async () => {
+  // a components-style project, like Orca writes
+  const m = await loadModel(src(orcaStyle3mf()), 'o.3mf');
+  const pl = new Placement(m, BED);
+  pl.turn(0, [1, 0, 0], 45);
+  const r0 = pl.ranges[0];
+  const world = pl.worldPositions();
+  const soup = new Float32Array((r0.f1 - r0.f0) * 9);
+  for (let f = r0.f0; f < r0.f1; f++) for (let k = 0; k < 3; k++) { const v = m.indices[f * 3 + k] * 3; soup.set(world.subarray(v, v + 3), (f - r0.f0) * 9 + k * 3); }
+  const r = buildFinsFor(soup, { limit: 45, layer: 0.2, nozzle: 0.4, pad: 'light' });
+  const both = new Float32Array(r.fins.length + r.pad.length); both.set(r.fins); both.set(r.pad, r.fins.length);
+  assert(both.length > 0, 'something to save');
+  const o = m.objects[0];
+  const back = mul12(invert12(pl.mats[0]), invert12(/** @type {number[]} */ (o.transform)));
+  const w = weldSoup(both);
+  const out = writePackageWithTransforms(openPackage(orcaStyle3mf()), pl.buildTransforms(), [], [{ objectId: /** @type {number} */ (o.objectId), name: 'Support fins', positions: transformPositions(back, w.positions), indices: w.indices }]);
+  const re = await loadModel(src(out), 'r.3mf');
+  const ob = re.objects[0];
+  assert(ob.partCount === o.partCount + 1, 'new part');
+  const fp = re.parts[ob.firstPart + ob.partCount - 1];
+  // read back, the fins' first vertex sits where it was built, once the export's placement is the file's own
+  const got = [re.positions[fp.firstVertex * 3], re.positions[fp.firstVertex * 3 + 1], re.positions[fp.firstVertex * 3 + 2]];
+  const want = [w.positions[0], w.positions[1], w.positions[2]];
+  const pl2 = new Placement(re, BED);
+  const placed = transformPositions(pl2.mats[0], new Float32Array(got));
+  assert(Math.hypot(placed[0] - want[0], placed[1] - want[1], placed[2] - want[2]) < 0.02, 'fin lands where it was built ' + [...placed] + ' vs ' + want);
+});
+
+await test('strength: a pull straight up the layers is poor, and the strongest pose lays it along them', async () => {
+  assert(strengthVerdict([0, 0, 1])?.quality === 'poor' && strengthVerdict([1, 0, 0])?.quality === 'good', 'verdicts');
+  const m = await makeSampleWithHoles();
+  const soup = new Float32Array(m.indices.length * 3);
+  for (let i = 0; i < m.indices.length; i++) soup.set(m.positions.subarray(m.indices[i] * 3, m.indices[i] * 3 + 3), i * 3);
+  const best = strongestPose(soup, [0, 0, 1], 45);
+  assert(best && best.quality !== 'poor', 'stronger pose ' + JSON.stringify(best));
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

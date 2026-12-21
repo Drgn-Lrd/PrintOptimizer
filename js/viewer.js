@@ -43,6 +43,8 @@ export class Viewer {
     this.bed = null;
     /** @type {THREE.Mesh[]} */
     this.meshes = [];
+    /** @type {Map<number, THREE.Mesh>} support fins and bed pads, per object */
+    this.extras = new Map();
     /** @type {ObjectRange[]} */
     this.ranges = [];
     this.bedSize = { x: 270, y: 270, z: 270 };
@@ -78,6 +80,7 @@ export class Viewer {
   /** Re-read the theme colors (call after the light/dark mode changes). */
   applyTheme() {
     this.scene.background = cssColor('--viewport');
+    for (const m of this.extras?.values() ?? []) /** @type {THREE.MeshStandardMaterial} */ (m.material).color = cssColor('--fin');
     if (this.bed) this.setBed(this.bedSize.x, this.bedSize.y, this.bedSize.z);
   }
 
@@ -173,7 +176,41 @@ export class Viewer {
     });
   }
 
+  /**
+   * Show support fins and a bed pad for one object, or remove them.
+   * @param {number} i object
+   * @param {Float32Array | null} soup triangles in bed coordinates, three vertices each
+   * @param {number} [dx] plate shift
+   * @param {number} [dy]
+   */
+  setExtra(i, soup, dx = 0, dy = 0) {
+    const old = this.extras.get(i);
+    if (old) {
+      this.scene.remove(old);
+      old.geometry.dispose();
+      /** @type {THREE.Material} */ (old.material).dispose();
+      this.extras.delete(i);
+    }
+    if (!soup || !soup.length) return;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(soup, 3));
+    geo.computeVertexNormals();
+    geo.computeBoundingSphere();
+    const mat = new THREE.MeshStandardMaterial({ color: cssColor('--fin'), roughness: 0.7, metalness: 0.05, flatShading: true, side: THREE.DoubleSide });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(dx, dy, 0);
+    this.extras.set(i, mesh);
+    this.scene.add(mesh);
+  }
+
+  /** @param {number} i @param {boolean} on */
+  setExtraVisible(i, on) {
+    const m = this.extras.get(i);
+    if (m) m.visible = on;
+  }
+
   clearModel() {
+    for (const i of [...this.extras.keys()]) this.setExtra(i, null);
     for (const m of this.meshes) {
       this.scene.remove(m);
       m.geometry.dispose();
