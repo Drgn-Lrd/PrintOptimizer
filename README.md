@@ -86,6 +86,7 @@ any local web server (browsers block JavaScript modules opened straight from a f
 | `js/load-worker.js` | Reads files in the background |
 | `vendor/mesh-kit/` | Pinned copy of [mesh-kit](https://github.com/Drgn-Lrd/mesh-kit), the code shared with MeshPainter (version in `VERSION`) |
 | `tests/` | `node tests/run.mjs` |
+| `tools/stamp-imports.mjs` | Run after changing any module: updates the import map in `index.html`, so browsers fetch changed modules fresh after an update |
 
 ## License
 
