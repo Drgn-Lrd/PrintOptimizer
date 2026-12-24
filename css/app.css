@@ -135,3 +135,5 @@ body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow
 .verdict.good { color: var(--ok); } .verdict.mixed { color: var(--wip); } .verdict.poor { color: var(--warn); }
 .inline-field { display: flex; align-items: center; gap: .4rem; font-size: .85rem; color: var(--muted); margin-top: .5rem; }
 .inline-field select { width: auto; }
+
+.boot-error { position: fixed; left: 50%; top: 4.5rem; transform: translateX(-50%); z-index: 20; max-width: min(92vw, 640px); padding: .7rem 1rem; border-radius: 8px; background: var(--warn-soft); color: var(--text); border: 1px solid var(--warn); box-shadow: var(--shadow); font-size: .9rem; }

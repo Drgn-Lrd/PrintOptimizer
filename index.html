@@ -136,7 +136,7 @@
         <button class="mk-btn" data-tilt="x" data-needs-model disabled title="Tilt 45° around X">Tilt 45° X</button>
         <button class="mk-btn" data-tilt="y" data-needs-model disabled title="Tilt 45° around Y">Tilt 45° Y</button>
       </div>
-      <p class="mk-muted small">Slant 3D often prints parts at 45°, so holes, walls and ceilings never face straight down and layers run across the part's length. A tilted part stands on an edge, so it needs mouse ears or fin supports to stay put; fins are coming next.</p>
+      <p class="mk-muted small">Slant 3D often prints parts at 45°, so holes, walls and ceilings never face straight down and layers run across the part's length. A tilted part stands on an edge, so add fins or a bed pad under Supports to hold it.</p>
       <ol id="suggestions" class="suggestions"></ol>
       <p class="mk-muted small">Suggestions rank sides by overhang left, then bed contact, then height.</p>
       <h3 class="subhead">Strength</h3>
@@ -229,6 +229,21 @@
   <div class="btn-row"><button id="help-close" class="mk-btn primary">Close</button></div>
 </dialog>
 
+<div id="boot-error" class="boot-error" role="alert" hidden></div>
+<script>
+  // Shows why the page didn't start, instead of leaving a page that does nothing.
+  (function () {
+    var box = document.getElementById('boot-error');
+    function show(msg) {
+      if (window.__poReady && !/WebGL/i.test(msg)) return;
+      box.hidden = false;
+      box.textContent = 'PrintOptimizer could not start: ' + msg;
+    }
+    window.addEventListener('error', function (e) { show((e.message || 'a script failed to load') + (e.filename ? ' (' + e.filename.split('/').slice(-2).join('/') + ':' + e.lineno + ')' : '')); });
+    window.addEventListener('unhandledrejection', function (e) { if (!window.__poReady) show(String(e.reason && e.reason.message || e.reason)); });
+    setTimeout(function () { if (!window.__poReady) show('the page script did not finish loading. Try reloading; if it keeps happening, the browser may be blocking JavaScript modules.'); }, 8000);
+  })();
+</script>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

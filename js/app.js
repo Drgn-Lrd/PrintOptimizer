@@ -90,7 +90,13 @@ const state = {
   busy: false,
 };
 
-const viewer = new Viewer($('viewport'));
+/** @type {Viewer} */
+let viewer;
+try {
+  viewer = new Viewer($('viewport'));
+} catch (e) {
+  throw new Error(`the 3D view needs WebGL, which this browser has turned off or doesn't support (${e instanceof Error ? e.message : e}).`);
+}
 
 // ---------- helpers ----------
 
@@ -1407,3 +1413,4 @@ viewer.setBed(state.profile.bedX, state.profile.bedY, state.profile.bedZ);
 viewer.frameBed();
 applyTheme();
 setBusy(false);
+/** @type {any} */ (window).__poReady = true;
