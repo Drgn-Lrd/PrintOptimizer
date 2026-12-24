@@ -32,6 +32,9 @@ export class Viewer {
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.5, 10000);
     this.camera.up.set(0, 0, 1);
     this.controls = new THREE.OrbitControls(this.camera, this.renderer.domElement);
+    /** @type {{ from: THREE.Vector3, to: THREE.Vector3, dist: number, start: number, ms: number } | null} a view-cube swing in progress */
+    this.viewTween = null;
+    this.controls.addEventListener('start', () => { this.viewTween = null; });
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.12;
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.6));
@@ -131,6 +134,7 @@ export class Viewer {
 
   /** Point the camera at whatever is on the bed. */
   frameModel() {
+    this.viewTween = null;
     this.scene.updateMatrixWorld(true);
     const box = new THREE.Box3();
     for (const m of this.meshes) if (m.visible) box.expandByObject(m);
@@ -451,9 +455,11 @@ export class Viewer {
   // ---------- view cube ----------
 
   /**
-   * A small labeled cube in the corner that turns with the camera. Clicking a
-   * face looks square at that side; the button under it goes back to the
-   * starting view.
+   * A small labeled cube in the corner that turns with the camera, like the
+   * one in slicers. Each face is a 3 by 3 grid: the middle looks square at
+   * that side, the strips along the border look along an edge, and the
+   * corners look from a corner. Dragging the cube orbits the view. The
+   * button under it goes back to the starting view.
    */
   makeViewCube() {
     const root = document.createElement('div');
@@ -461,28 +467,53 @@ export class Viewer {
     root.setAttribute('aria-label', 'View cube');
     const stage = document.createElement('div');
     stage.className = 'vc-stage';
+    stage.title = 'Click a face, edge or corner to look from there. Drag to turn the view.';
     const cube = document.createElement('div');
     cube.className = 'vc-cube';
-    // Each face: label, its CSS placement, and the world direction the camera looks from.
-    const faces = /** @type {const} */ ([
-      ['Front', 'translateZ(26px)', [0, -1, 0]],
-      ['Back', 'rotateY(180deg) translateZ(26px)', [0, 1, 0]],
-      ['Right', 'rotateY(90deg) translateZ(26px)', [1, 0, 0]],
-      ['Left', 'rotateY(-90deg) translateZ(26px)', [-1, 0, 0]],
-      ['Top', 'rotateX(90deg) translateZ(26px)', [0, 0, 1]],
-      ['Bottom', 'rotateX(-90deg) translateZ(26px)', [0, 0, -1]],
+    // Each face: label, CSS placement, world normal, and the world directions
+    // of the face's own right (CSS +x) and down (CSS +y).
+    const faces = /** @type {[string, string, number[], number[], number[]][]} */ ([
+      ['Front', 'translateZ(26px)', [0, -1, 0], [1, 0, 0], [0, 0, -1]],
+      ['Back', 'rotateY(180deg) translateZ(26px)', [0, 1, 0], [-1, 0, 0], [0, 0, -1]],
+      ['Right', 'rotateY(90deg) translateZ(26px)', [1, 0, 0], [0, 1, 0], [0, 0, -1]],
+      ['Left', 'rotateY(-90deg) translateZ(26px)', [-1, 0, 0], [0, -1, 0], [0, 0, -1]],
+      ['Top', 'rotateX(90deg) translateZ(26px)', [0, 0, 1], [1, 0, 0], [0, -1, 0]],
+      ['Bottom', 'rotateX(-90deg) translateZ(26px)', [0, 0, -1], [1, 0, 0], [0, 1, 0]],
     ]);
-    for (const [label, tf, dir] of faces) {
-      const b = document.createElement('button');
-      b.className = 'vc-face';
-      b.textContent = label;
-      b.title = `Look from the ${label.toLowerCase()}`;
-      b.style.transform = tf;
-      b.addEventListener('click', () => this.lookFrom(/** @type {number[]} */ ([...dir])));
-      cube.appendChild(b);
+    /** @param {number[]} d */
+    const nameOf = (d) => {
+      const parts = [];
+      if (d[2] > 0) parts.push('top'); else if (d[2] < 0) parts.push('bottom');
+      if (d[1] < 0) parts.push('front'); else if (d[1] > 0) parts.push('back');
+      if (d[0] > 0) parts.push('right'); else if (d[0] < 0) parts.push('left');
+      return parts.join(' ');
+    };
+    for (const [label, tf, n, u, dn] of faces) {
+      const face = document.createElement('div');
+      face.className = 'vc-face';
+      face.style.transform = tf;
+      for (const j of [-1, 0, 1]) {
+        for (const i of [-1, 0, 1]) {
+          const dir = [0, 1, 2].map((k) => n[k] + i * u[k] + j * dn[k]);
+          const b = document.createElement('button');
+          const kind = i === 0 && j === 0 ? 'face' : i === 0 || j === 0 ? 'edge' : 'corner';
+          b.className = `vc-zone vc-${kind}`;
+          if (kind === 'face') b.textContent = label;
+          const where = nameOf(dir);
+          b.title = kind === 'face' ? `Look from the ${where}` : kind === 'edge' ? `Look along the ${where} edge` : `Look from the ${where} corner`;
+          b.setAttribute('aria-label', b.title);
+          b.addEventListener('click', (e) => {
+            if (this.vcDragged) { e.preventDefault(); return; }
+            this.lookFrom(dir);
+          });
+          face.appendChild(b);
+        }
+      }
+      cube.appendChild(face);
     }
     stage.appendChild(cube);
     root.appendChild(stage);
+    this.bindCubeDrag(stage);
     const home = document.createElement('button');
     home.className = 'vc-home';
     home.textContent = 'Home';
@@ -493,9 +524,61 @@ export class Viewer {
     this.cubeEl = cube;
   }
 
+  /**
+   * Dragging on the cube orbits the camera around the target, with Z kept up.
+   * A drag of more than a few pixels doesn't count as a click.
+   * @param {HTMLElement} stage
+   */
+  bindCubeDrag(stage) {
+    this.vcDragged = false;
+    /** @type {{ x: number, y: number, id: number } | null} */
+    let down = null;
+    stage.addEventListener('pointerdown', (e) => {
+      down = { x: e.clientX, y: e.clientY, id: e.pointerId };
+      this.vcDragged = false;
+    });
+    stage.addEventListener('pointermove', (e) => {
+      if (!down || e.pointerId !== down.id) return;
+      const dx = e.clientX - down.x, dy = e.clientY - down.y;
+      if (!this.vcDragged && Math.hypot(dx, dy) < 4) return;
+      if (!this.vcDragged) { this.vcDragged = true; stage.setPointerCapture(e.pointerId); }
+      down.x = e.clientX; down.y = e.clientY;
+      this.orbitBy(-dx * 0.012, dy * 0.012);
+    });
+    const up = (/** @type {PointerEvent} */ e) => {
+      if (!down || e.pointerId !== down.id) return;
+      down = null;
+      if (stage.hasPointerCapture(e.pointerId)) stage.releasePointerCapture(e.pointerId);
+      // The click that follows a drag is swallowed, then clicks work again.
+      setTimeout(() => { this.vcDragged = false; }, 0);
+    };
+    stage.addEventListener('pointerup', up);
+    stage.addEventListener('pointercancel', up);
+  }
+
+  /**
+   * Turn the camera around the target.
+   * @param {number} dAz radians around Z
+   * @param {number} dEl radians up or down
+   */
+  orbitBy(dAz, dEl) {
+    this.viewTween = null;
+    const t = this.controls.target;
+    const o = this.camera.position.clone().sub(t);
+    const r = o.length();
+    let az = Math.atan2(o.y, o.x) + dAz;
+    let el = Math.asin(Math.max(-1, Math.min(1, o.z / r))) + dEl;
+    const lim = (89.5 * Math.PI) / 180;
+    el = Math.max(-lim, Math.min(lim, el));
+    this.camera.position.set(t.x + r * Math.cos(el) * Math.cos(az), t.y + r * Math.cos(el) * Math.sin(az), t.z + r * Math.sin(el));
+    this.camera.up.set(0, 0, 1);
+    this.controls.update();
+  }
+
   /** Turn the cube to match the camera. */
   updateViewCube() {
     if (!this.cubeEl) return;
+    this.stepViewTween();
     this.camera.updateMatrixWorld();
     const v = this.camera.matrixWorldInverse.elements;
     // cube CSS frame -> world: x = x, y (down) = -z (up), z (toward you) = -y (back)
@@ -514,16 +597,32 @@ export class Viewer {
   }
 
   /**
-   * Look at the current target from one side, keeping the distance.
-   * @param {number[]} dir unit direction from the target to the camera
+   * Look at the current target from a direction, keeping the distance. The
+   * camera swings there over a quarter second.
+   * @param {number[]} dir direction from the target to the camera (any length)
    */
   lookFrom(dir) {
     const t = this.controls.target;
     const dist = this.camera.position.distanceTo(t);
+    const d = new THREE.Vector3(dir[0], dir[1], dir[2]).normalize();
     // Straight down or up would leave "up" undefined; lean a hair toward the front.
-    const d = new THREE.Vector3(dir[0], dir[2] !== 0 ? -0.002 : dir[1], dir[2]).normalize();
-    this.camera.position.copy(t).addScaledVector(d, dist);
+    if (Math.abs(d.x) < 1e-6 && Math.abs(d.y) < 1e-6) d.set(0, -0.002, Math.sign(d.z)).normalize();
+    const from = this.camera.position.clone().sub(t).normalize();
+    this.viewTween = { from, to: d, dist, start: performance.now(), ms: 250 };
+  }
+
+  /** Advance a lookFrom swing, if one is running. */
+  stepViewTween() {
+    const tw = this.viewTween;
+    if (!tw) return;
+    const k = Math.min(1, (performance.now() - tw.start) / tw.ms);
+    const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+    const dir = tw.from.clone().lerp(tw.to, e);
+    if (dir.lengthSq() < 1e-8) dir.copy(tw.to);
+    dir.normalize();
+    this.camera.position.copy(this.controls.target).addScaledVector(dir, tw.dist);
     this.camera.up.set(0, 0, 1);
     this.controls.update();
+    if (k >= 1) this.viewTween = null;
   }
 }
