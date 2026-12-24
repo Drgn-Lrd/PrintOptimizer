@@ -137,3 +137,4 @@ body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow
 .inline-field select { width: auto; }
 
 .boot-error { position: fixed; left: 50%; top: 4.5rem; transform: translateX(-50%); z-index: 20; max-width: min(92vw, 640px); padding: .7rem 1rem; border-radius: 8px; background: var(--warn-soft); color: var(--text); border: 1px solid var(--warn); box-shadow: var(--shadow); font-size: .9rem; }
+.no-webgl { position: absolute; left: 50%; bottom: 3.2rem; transform: translateX(-50%); max-width: 80%; padding: .5rem .8rem; border-radius: 8px; background: var(--wip-soft); color: var(--text); border: 1px solid var(--wip); font-size: .86rem; text-align: center; }

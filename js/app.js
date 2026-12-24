@@ -90,12 +90,30 @@ const state = {
   busy: false,
 };
 
+/**
+ * Stands in for the 3D view when the browser can't draw WebGL, so every
+ * check, fix and export still works; only the picture is missing.
+ */
+class NoView {
+  constructor() {
+    /** @type {Map<number, any>} */
+    this.extras = new Map();
+    /** @type {any} */
+    this.onPick = null;
+  }
+  setModel() {} setObjectMatrix() {} setVisible() {} setFaceColors() {} setPickCursor() {} hideHighlight() {}
+  frameModel() {} frameBed() {} setBed() {} applyTheme() {} setExtraVisible() {}
+  setExtra() {}
+}
+
 /** @type {Viewer} */
 let viewer;
 try {
   viewer = new Viewer($('viewport'));
-} catch (e) {
-  throw new Error(`the 3D view needs WebGL, which this browser has turned off or doesn't support (${e instanceof Error ? e.message : e}).`);
+} catch {
+  viewer = /** @type {any} */ (new NoView());
+  const note = $('no-webgl');
+  note.hidden = false;
 }
 
 // ---------- helpers ----------
