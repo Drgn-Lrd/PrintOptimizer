@@ -4,6 +4,7 @@
  */
 import * as THREE from '../vendor/mesh-kit/lib/three.js';
 import { toColumn4 } from '../vendor/mesh-kit/src/transform.js';
+import { TransformControls } from '../vendor/three-addons/TransformControls.js';
 
 /** @typedef {import('../vendor/mesh-kit/src/model-data.js').ModelData} ModelData */
 /** @typedef {import('./placement.js').ObjectRange} ObjectRange */
@@ -50,11 +51,15 @@ export class Viewer {
     this.bedSize = { x: 270, y: 270, z: 270 };
     /** @type {((p: PickResult | null) => void) | null} */
     this.onPick = null;
+    /** @type {((object: number) => void) | null} */
+    this.onSelect = null;
     this.raycaster = new THREE.Raycaster();
     this.picking = false;
     this.highlight = this.makeHighlight();
     this.scene.add(this.highlight);
     this.bindPicking();
+    this.makeRings();
+    this.makeViewCube();
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(host);
     this.resize();
@@ -63,6 +68,7 @@ export class Viewer {
     this.frameBed();
     const loop = () => {
       this.controls.update();
+      this.updateViewCube();
       this.renderer.render(this.scene, this.camera);
       requestAnimationFrame(loop);
     };
@@ -288,7 +294,16 @@ export class Viewer {
     });
     el.addEventListener('pointerup', (e) => {
       if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 || e.button !== 0) return;
-      if (!this.onPick || !this.picking) return;
+      if (!this.picking) {
+        // A plain click on a part chooses it, so the rings and the side panel follow it.
+        if (this.onSelect && !this.rings?.dragging && !this.rings?.axis) {
+          const hit = this.pick(e.clientX, e.clientY);
+          this.highlight.visible = false;
+          if (hit) this.onSelect(hit.object);
+        }
+        return;
+      }
+      if (!this.onPick) return;
       this.onPick(this.pick(e.clientX, e.clientY));
     });
   }
@@ -326,5 +341,177 @@ export class Viewer {
 
   hideHighlight() {
     this.highlight.visible = false;
+  }
+
+  // ---------- turning rings ----------
+
+  /**
+   * Rings around the chosen object that turn it by dragging, snapping every
+   * 5 degrees (three.js TransformControls in rotate mode). The object turns
+   * live while dragging; when the drag ends, onRotate gets the turn as a 3MF
+   * row-vector rotation and the app applies it like any other turn.
+   */
+  makeRings() {
+    /** @type {((object: number, rot12: number[]) => void) | null} */
+    this.onRotate = null;
+    this.pivot = new THREE.Object3D();
+    this.scene.add(this.pivot);
+    this.rings = new TransformControls(this.camera, this.renderer.domElement);
+    this.rings.setMode('rotate');
+    this.rings.setSize(0.85);
+    this.rings.setRotationSnap((5 * Math.PI) / 180);
+    this.ringHelper = this.rings.getHelper ? this.rings.getHelper() : /** @type {any} */ (this.rings);
+    this.scene.add(this.ringHelper);
+    this.ringObject = -1;
+    /** @type {THREE.Matrix4 | null} */
+    this.dragStart = null;
+    this.ringReadout = document.createElement('div');
+    this.ringReadout.className = 'ring-readout';
+    this.ringReadout.hidden = true;
+    this.host.appendChild(this.ringReadout);
+    this.rings.addEventListener('dragging-changed', (e) => {
+      this.controls.enabled = !e.value;
+      const mesh = this.meshes[this.ringObject];
+      if (!mesh) return;
+      if (e.value) {
+        this.dragStart = mesh.matrix.clone();
+        this.ringReadout.hidden = false;
+        return;
+      }
+      this.ringReadout.hidden = true;
+      const q = this.pivot.quaternion.clone();
+      this.pivot.quaternion.identity();
+      if (this.dragStart) mesh.matrix.copy(this.dragStart);
+      this.dragStart = null;
+      if (Math.abs(q.w) > 0.99999) return;
+      const e4 = new THREE.Matrix4().makeRotationFromQuaternion(q).elements;
+      // three's matrix turns column vectors; the 3MF row-vector form is its transpose,
+      // which reads the same nine numbers in column order.
+      this.onRotate?.(this.ringObject, [e4[0], e4[1], e4[2], e4[4], e4[5], e4[6], e4[8], e4[9], e4[10], 0, 0, 0]);
+    });
+    this.rings.addEventListener('objectChange', () => {
+      const mesh = this.meshes[this.ringObject];
+      if (!mesh || !this.dragStart) return;
+      const c = this.pivot.position;
+      const turn = new THREE.Matrix4().makeTranslation(c.x, c.y, c.z)
+        .multiply(new THREE.Matrix4().makeRotationFromQuaternion(this.pivot.quaternion))
+        .multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z));
+      mesh.matrix.copy(turn.multiply(this.dragStart));
+      mesh.matrixWorldNeedsUpdate = true;
+      const a = (2 * Math.acos(Math.min(1, Math.abs(this.pivot.quaternion.w))) * 180) / Math.PI;
+      this.ringReadout.textContent = `${Math.round(a)}\u00b0`;
+    });
+    // The rings come in red, green and blue; keep red and green for X and Y and draw Z in bronze, to suit the page.
+    this.ringHelper.traverse((/** @type {any} */ o) => {
+      const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+      for (const m of mats) if (m.color && m.color.b > 0.6 && m.color.r < 0.4 && m.color.g < 0.4) m.color.setHex(0xc9a66b);
+    });
+    this.rings.detach();
+  }
+
+  /**
+   * Put the rings on an object, centered on it as drawn (plate shift included), or take them away.
+   * @param {number} i object, or -1 for none
+   */
+  setRings(i) {
+    if (this.rings.dragging) return;
+    const mesh = this.meshes[i];
+    if (!mesh || !mesh.visible || i < 0) {
+      this.rings.detach();
+      this.ringObject = -1;
+      return;
+    }
+    mesh.updateMatrixWorld(true);
+    mesh.geometry.computeBoundingBox();
+    const box = /** @type {THREE.Box3} */ (mesh.geometry.boundingBox).clone().applyMatrix4(mesh.matrixWorld);
+    box.getCenter(this.pivot.position);
+    this.pivot.quaternion.identity();
+    this.pivot.updateMatrixWorld(true);
+    this.ringObject = i;
+    this.rings.attach(this.pivot);
+  }
+
+  /** @returns {boolean} true while a ring is being dragged */
+  get ringDragging() {
+    return !!this.rings?.dragging;
+  }
+
+  // ---------- view cube ----------
+
+  /**
+   * A small labeled cube in the corner that turns with the camera. Clicking a
+   * face looks square at that side; the button under it goes back to the
+   * starting view.
+   */
+  makeViewCube() {
+    const root = document.createElement('div');
+    root.className = 'view-cube';
+    root.setAttribute('aria-label', 'View cube');
+    const stage = document.createElement('div');
+    stage.className = 'vc-stage';
+    const cube = document.createElement('div');
+    cube.className = 'vc-cube';
+    // Each face: label, its CSS placement, and the world direction the camera looks from.
+    const faces = /** @type {const} */ ([
+      ['Front', 'translateZ(26px)', [0, -1, 0]],
+      ['Back', 'rotateY(180deg) translateZ(26px)', [0, 1, 0]],
+      ['Right', 'rotateY(90deg) translateZ(26px)', [1, 0, 0]],
+      ['Left', 'rotateY(-90deg) translateZ(26px)', [-1, 0, 0]],
+      ['Top', 'rotateX(90deg) translateZ(26px)', [0, 0, 1]],
+      ['Bottom', 'rotateX(-90deg) translateZ(26px)', [0, 0, -1]],
+    ]);
+    for (const [label, tf, dir] of faces) {
+      const b = document.createElement('button');
+      b.className = 'vc-face';
+      b.textContent = label;
+      b.title = `Look from the ${label.toLowerCase()}`;
+      b.style.transform = tf;
+      b.addEventListener('click', () => this.lookFrom(/** @type {number[]} */ ([...dir])));
+      cube.appendChild(b);
+    }
+    stage.appendChild(cube);
+    root.appendChild(stage);
+    const home = document.createElement('button');
+    home.className = 'vc-home';
+    home.textContent = 'Home';
+    home.title = 'Back to the starting view';
+    home.addEventListener('click', () => this.frameModel());
+    root.appendChild(home);
+    this.host.appendChild(root);
+    this.cubeEl = cube;
+  }
+
+  /** Turn the cube to match the camera. */
+  updateViewCube() {
+    if (!this.cubeEl) return;
+    this.camera.updateMatrixWorld();
+    const v = this.camera.matrixWorldInverse.elements;
+    // cube CSS frame -> world: x = x, y (down) = -z (up), z (toward you) = -y (back)
+    // world -> camera: v; camera -> CSS screen: flip y.
+    // M = C * V * P^-1, with P^-1 columns (1,0,0), (0,0,-1), (0,-1,0).
+    const V = [[v[0], v[4], v[8]], [v[1], v[5], v[9]], [v[2], v[6], v[10]]];
+    const Pinv = [[1, 0, 0], [0, 0, -1], [0, -1, 0]];
+    const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+      let sum = 0;
+      for (let k = 0; k < 3; k++) sum += V[r][k] * Pinv[k][c];
+      M[r][c] = r === 1 ? -sum : sum;
+    }
+    const css = [M[0][0], M[1][0], M[2][0], 0, M[0][1], M[1][1], M[2][1], 0, M[0][2], M[1][2], M[2][2], 0, 0, 0, 0, 1];
+    this.cubeEl.style.transform = `matrix3d(${css.map((x) => x.toFixed(5)).join(',')})`;
+  }
+
+  /**
+   * Look at the current target from one side, keeping the distance.
+   * @param {number[]} dir unit direction from the target to the camera
+   */
+  lookFrom(dir) {
+    const t = this.controls.target;
+    const dist = this.camera.position.distanceTo(t);
+    // Straight down or up would leave "up" undefined; lean a hair toward the front.
+    const d = new THREE.Vector3(dir[0], dir[2] !== 0 ? -0.002 : dir[1], dir[2]).normalize();
+    this.camera.position.copy(t).addScaledVector(d, dist);
+    this.camera.up.set(0, 0, 1);
+    this.controls.update();
   }
 }

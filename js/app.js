@@ -30,7 +30,7 @@ import { weldSoup } from '../vendor/mesh-kit/src/threemf-package.js';
 /** @typedef {import('./hole-work.js').FoundHole} FoundHole */
 /** @typedef {import('./hole-work.js').FixShape} FixShape */
 
-export const VERSION = '0.3.0';
+export const VERSION = '0.3.1';
 
 /**
  * @typedef {object} PlateView
@@ -67,6 +67,8 @@ const state = {
   origins: new Map(),
   /** @type {{ label: string, mats: number[][], model?: ModelData, holes?: FoundHole[], origins?: Map<number, Int32Array> }[]} */
   undo: [],
+  /** @type {{ label: string, mats: number[][], model?: ModelData, holes?: FoundHole[], origins?: Map<number, Int32Array> }[]} */
+  redo: [],
   /** bumps whenever the mesh changes, so fins built on the old mesh are dropped */
   modelRev: 0,
   /** @type {Map<number, { res: import('./fin-work.js').FinResult, key: string }>} fins per object */
@@ -75,6 +77,8 @@ const state = {
   finNote: '',
   /** @type {Map<number, 'x' | 'y' | 'z'>} the way each object is pulled in use, in its own axes */
   loadDir: new Map(),
+  /** turning rings shown on the chosen object */
+  rings: true,
   /** @type {PlateView[]} */
   plates: [],
   plate: 0,
@@ -104,6 +108,8 @@ class NoView {
   setModel() {} setObjectMatrix() {} setVisible() {} setFaceColors() {} setPickCursor() {} hideHighlight() {}
   frameModel() {} frameBed() {} setBed() {} applyTheme() {} setExtraVisible() {}
   setExtra() {}
+  setRings() {}
+  get ringDragging() { return false; }
 }
 
 /** @type {Viewer} */
@@ -141,8 +147,13 @@ function setBusy(on, label = '') {
   $('busy-label').textContent = label;
   $('busy-bar').style.width = '0%';
   for (const el of document.querySelectorAll('[data-needs-model], #btn-open, #btn-sample')) /** @type {HTMLButtonElement} */ (el).disabled = on || (el.hasAttribute('data-needs-model') && !state.model);
-  if (on) /** @type {HTMLButtonElement} */ ($('btn-undo')).disabled = true;
-  else $('btn-undo').toggleAttribute('disabled', !state.undo.length);
+  if (on) {
+    /** @type {HTMLButtonElement} */ ($('btn-undo')).disabled = true;
+    /** @type {HTMLButtonElement} */ ($('btn-redo')).disabled = true;
+  } else {
+    $('btn-undo').toggleAttribute('disabled', !state.undo.length);
+    $('btn-redo').toggleAttribute('disabled', !state.redo.length);
+  }
 }
 
 /** @param {number} done @param {number} total @param {string} phase */
@@ -201,6 +212,7 @@ function showModel(model, file) {
   state.view = model.stats.paintedFaces > 0 || model.parts.some((p) => p.extruder > 1) ? 'paint' : 'overhang';
   state.placement = new Placement(model, { bedX: state.profile.bedX, bedY: state.profile.bedY });
   state.undo = [];
+  state.redo = [];
   state.origins = new Map();
   state.fins = new Map();
   state.finNote = '';
@@ -340,6 +352,7 @@ function refresh() {
     viewer.setObjectMatrix(i, displayMat(i));
     viewer.setVisible(i, state.plateOf[i] === state.plate);
   });
+  viewer.setRings(state.rings && !state.picking && state.plateOf[state.object] === state.plate ? state.object : -1);
   recolor();
   renderPlates();
   syncFins();
@@ -558,7 +571,9 @@ const STATUS_ORDER = { needs: 0, left: 1, shaped: 2, fine: 3 };
 function renderHoles() {
   const m = state.model;
   $('btn-undo').toggleAttribute('disabled', !state.undo.length || state.busy);
-  $('btn-undo').title = state.undo.length ? `Undo: ${state.undo[state.undo.length - 1].label}` : 'Nothing to undo';
+  $('btn-undo').title = state.undo.length ? `Undo: ${state.undo[state.undo.length - 1].label} (Ctrl+Z)` : 'Nothing to undo';
+  $('btn-redo').toggleAttribute('disabled', !state.redo.length || state.busy);
+  $('btn-redo').title = state.redo.length ? `Redo: ${state.redo[state.redo.length - 1].label} (Ctrl+Y)` : 'Nothing to redo';
   const list = $('hole-list');
   if (!m) return;
   const onPlate = state.holes.filter((f) => state.plateOf[f.object] === state.plate);
@@ -754,11 +769,38 @@ function pushUndo(label, mesh) {
   if (!pl) return;
   state.undo.push({ label, mats: pl.mats.map((m) => [...m]), ...(mesh ?? {}) });
   if (state.undo.length > 30) state.undo.shift();
+  state.redo = [];
+}
+
+/**
+ * The state as it is now, to go back to after an undo or a redo.
+ * @param {string} label
+ * @param {boolean} withMesh
+ */
+function snapshot(label, withMesh) {
+  const pl = /** @type {Placement} */ (state.placement);
+  return { label, mats: pl.mats.map((m) => [...m]), ...(withMesh ? { model: /** @type {ModelData} */ (state.model), holes: state.holes, origins: state.origins } : {}) };
 }
 
 function undoLast() {
   const u = state.undo.pop();
   if (!u || !state.placement) return;
+  state.redo.push(snapshot(u.label, !!u.model));
+  restore(u);
+  toast(`Undone: ${u.label}.`, 'ok');
+}
+
+function redoLast() {
+  const r = state.redo.pop();
+  if (!r || !state.placement) return;
+  state.undo.push(snapshot(r.label, !!r.model));
+  restore(r);
+  toast(`Redone: ${r.label}.`, 'ok');
+}
+
+/** @param {{ label: string, mats: number[][], model?: ModelData, holes?: FoundHole[], origins?: Map<number, Int32Array> }} u */
+function restore(u) {
+  if (!state.placement) return;
   if (u.model) {
     swapModel(u.model);
     state.holes = /** @type {FoundHole[]} */ (u.holes);
@@ -768,7 +810,6 @@ function undoLast() {
   state.placement.mats = u.mats.map((m) => [...m]);
   state.suggestions = [];
   refresh();
-  toast(`Undone: ${u.label}.`, 'ok');
 }
 
 function turnHoleUpright() {
@@ -1324,10 +1365,12 @@ $('object-select').addEventListener('change', (e) => {
   renderOrientation();
   renderSupports();
   renderStrength();
+  viewer.setRings(state.rings ? state.object : -1);
 });
 $('btn-pick').addEventListener('click', () => {
   state.picking = !state.picking;
   if (!state.picking) viewer.hideHighlight();
+  viewer.setRings(state.rings && !state.picking ? state.object : -1);
   renderOrientation();
 });
 viewer.onPick = (hit) => {
@@ -1394,7 +1437,39 @@ $('hole-card').addEventListener('click', (e) => {
   else if (act === 'leave') leaveHoleRound();
 });
 $('btn-undo').addEventListener('click', undoLast);
+$('btn-redo').addEventListener('click', redoLast);
+document.addEventListener('keydown', (e) => {
+  const t = /** @type {HTMLElement} */ (e.target);
+  if (t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) return;
+  if (!(e.ctrlKey || e.metaKey) || state.busy) return;
+  const k = e.key.toLowerCase();
+  if (k === 'z' && !e.shiftKey) {
+    e.preventDefault();
+    undoLast();
+  } else if (k === 'y' || (k === 'z' && e.shiftKey)) {
+    e.preventDefault();
+    redoLast();
+  }
+});
 $('btn-fins').addEventListener('click', addFins);
+/** @type {any} */ (viewer).onRotate = (/** @type {number} */ i, /** @type {number[]} */ rot) => {
+  if (!state.placement) return;
+  pushUndo('turn by dragging the rings');
+  state.placement.rotate(i, rot);
+  state.suggestions = [];
+  refresh();
+};
+viewer.onSelect = (i) => {
+  if (i === state.object) return;
+  state.object = i;
+  state.suggestions = [];
+  refresh();
+};
+$('btn-rings').addEventListener('click', () => {
+  state.rings = !state.rings;
+  $('btn-rings').setAttribute('aria-pressed', String(state.rings));
+  refresh();
+});
 $('btn-fins-clear').addEventListener('click', clearFins);
 $('load-dir').addEventListener('change', (e) => {
   const v = /** @type {HTMLSelectElement} */ (e.target).value;

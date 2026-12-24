@@ -22,6 +22,7 @@
     <button id="btn-open" class="mk-btn primary">Open STL or 3MF</button>
     <button id="btn-sample" class="mk-btn">Try a sample</button>
     <button id="btn-undo" class="mk-btn" disabled title="Undo the last change">Undo</button>
+    <button id="btn-redo" class="mk-btn" disabled title="Redo">Redo</button>
     <button id="btn-theme" class="mk-btn">Theme: system</button>
     <button id="btn-help" class="mk-btn">How it works</button>
   </div>
@@ -45,6 +46,7 @@
       <button class="seg" data-view="overhang" aria-pressed="true">Overhangs</button>
       <button class="seg" data-view="paint" aria-pressed="false">Colors</button>
       <button class="seg" data-view="plain" aria-pressed="false">Plain</button>
+      <button id="btn-rings" class="seg" aria-pressed="true" title="Show rings you can drag to turn the part">Rings</button>
       <button id="btn-frame" class="seg" data-needs-model disabled>Fit view</button>
     </div>
     <div id="plate-bar" class="plate-bar" hidden>
@@ -200,9 +202,10 @@
     <li><strong>Opens STL and 3MF</strong>, including OrcaSlicer, Snapmaker Orca, Bambu Studio and PrusaSlicer projects with paint and several build plates.</li>
     <li><strong>Shows overhangs</strong> as a heat map against your printer's limit. Short bridges, faces hidden between parts and sideways holes are counted separately, so the map shows what will really print badly.</li>
     <li><strong>Finds sideways holes</strong> and asks what each one is for, then reshapes it as a teardrop, flat-top teardrop or diamond, or turns the part so the hole is upright. Undo takes any change back.</li>
-    <li><strong>Sets the orientation:</strong> click the face that goes on the bed, turn it in steps down to 5°, tilt it 45°, or let it suggest the best sides. Set the way a part gets pulled in use, and it says whether the layers run with that pull or across it, and can turn it to the strongest pose that still prints well.</li>
+    <li><strong>Sets the orientation:</strong> drag the rings around a part to turn it (it snaps every 5°), click the face that goes on the bed, turn it in steps, tilt it 45°, or let it suggest the best sides. Set the way a part gets pulled in use, and it says whether the layers run with that pull or across it, and can turn it to the strongest pose that still prints well.</li>
     <li><strong>Adds fin supports and bed pads</strong> with support-fins: thin breakaway walls under overhangs and beside tilted parts, and a thin pad that keeps a part standing on an edge stuck to the bed. They save as their own parts in a 3MF.</li>
-    <li><strong>Undo</strong> takes back any turn, tilt or hole change.</li>
+    <li><strong>Undo and Redo</strong> (Ctrl+Z and Ctrl+Y) cover every turn, tilt and hole change.</li>
+    <li><strong>View cube:</strong> click a side of the small cube in the corner to look square at that side, or Home to go back.</li>
     <li><strong>Saves safely:</strong> a 3MF keeps its colors, paint, plates and slicer settings. Only the parts you changed are rewritten, and every export is read back and checked.</li>
   </ul>
   <h3>Roadmap</h3>
@@ -225,7 +228,7 @@
       <a href="https://www.youtube.com/watch?v=Bd7Yyn61XWQ" rel="noopener">Design Better Holes</a>. PrintOptimizer is an independent project, not made or endorsed by Slant 3D.</li>
     <li>Fin supports, bed pads and the strength check use <a href="https://github.com/gittrahan/support-fins" rel="noopener">support-fins</a> by gittrahan (MIT), included unchanged. Its Clipper library is under the Boost Software License.</li>
     <li>The flat-topped teardrop is nophead's design from the RepRap community.</li>
-    <li>Built with <a href="https://threejs.org" rel="noopener">three.js</a>, <a href="https://github.com/101arrowz/fflate" rel="noopener">fflate</a> and <a href="https://github.com/elalish/manifold" rel="noopener">Manifold</a> (Apache-2.0) for the cuts.</li>
+    <li>Turning rings and view cube follow support-fins' page. Built with <a href="https://threejs.org" rel="noopener">three.js</a> (including its TransformControls), <a href="https://github.com/101arrowz/fflate" rel="noopener">fflate</a> and <a href="https://github.com/elalish/manifold" rel="noopener">Manifold</a> (Apache-2.0) for the cuts.</li>
   </ul>
   <div class="btn-row"><button id="help-close" class="mk-btn primary">Close</button></div>
 </dialog>
