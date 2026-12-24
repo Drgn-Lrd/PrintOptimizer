@@ -4,7 +4,6 @@
  */
 import * as THREE from '../vendor/mesh-kit/lib/three.js';
 import { toColumn4 } from '../vendor/mesh-kit/src/transform.js';
-import { TransformControls } from '../vendor/three-addons/TransformControls.js';
 
 /** @typedef {import('../vendor/mesh-kit/src/model-data.js').ModelData} ModelData */
 /** @typedef {import('./placement.js').ObjectRange} ObjectRange */
@@ -356,6 +355,17 @@ export class Viewer {
     this.onRotate = null;
     this.pivot = new THREE.Object3D();
     this.scene.add(this.pivot);
+    this.ringObject = -1;
+    /** @type {any} */
+    this.rings = null;
+    // Loaded on its own, so the page still works if this one file can't load.
+    import('../vendor/three-addons/TransformControls.js')
+      .then(({ TransformControls }) => this.initRings(TransformControls))
+      .catch(() => {});
+  }
+
+  /** @param {any} TransformControls */
+  initRings(TransformControls) {
     this.rings = new TransformControls(this.camera, this.renderer.domElement);
     this.rings.setMode('rotate');
     this.rings.setSize(0.85);
@@ -407,6 +417,7 @@ export class Viewer {
       for (const m of mats) if (m.color && m.color.b > 0.6 && m.color.r < 0.4 && m.color.g < 0.4) m.color.setHex(0xc9a66b);
     });
     this.rings.detach();
+    if (this.wantRings !== undefined) this.setRings(this.wantRings);
   }
 
   /**
@@ -414,7 +425,8 @@ export class Viewer {
    * @param {number} i object, or -1 for none
    */
   setRings(i) {
-    if (this.rings.dragging) return;
+    this.wantRings = i;
+    if (!this.rings || this.rings.dragging) return;
     const mesh = this.meshes[i];
     if (!mesh || !mesh.visible || i < 0) {
       this.rings.detach();

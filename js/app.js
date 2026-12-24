@@ -9,7 +9,7 @@ import { Placement } from './placement.js';
 import { loadProfile, saveProfile, PRINTERS, MATERIALS } from './profile.js';
 import { makeSampleWithHoles } from './sample.js';
 import { overhangColors, paintColors, plainColors, markFaces } from './colors.js';
-import { findAllHoles, holesInPart, upOf, tiltOf, holeStatus, matchingHoles, applyHoleFixes, sizeOptions, PURPOSES, SHAPE_INFO } from './hole-work.js';
+import { findAllHoles, holesInPart, upOf, tiltOf, holeStatus, matchingHoles, applyHoleFixes, sizeOptions, PURPOSES, SHAPE_INFO, leadInSize, findAllCounterbores, bridgeCounterbores, bottomEdges, chamferBottoms } from './hole-work.js';
 import { analyzeOverhangs } from '../vendor/mesh-kit/src/overhang.js';
 import { suggestOrientations } from '../vendor/mesh-kit/src/orientation.js';
 import { buildVertexFaces, buildNeighbors } from '../vendor/mesh-kit/src/mesh-topology.js';
@@ -30,7 +30,7 @@ import { weldSoup } from '../vendor/mesh-kit/src/threemf-package.js';
 /** @typedef {import('./hole-work.js').FoundHole} FoundHole */
 /** @typedef {import('./hole-work.js').FixShape} FixShape */
 
-export const VERSION = '0.3.1';
+export const VERSION = '0.4.0';
 
 /**
  * @typedef {object} PlateView
@@ -62,7 +62,9 @@ const state = {
   /** @type {Set<string>} holes the user chose to leave round */
   leftRound: new Set(),
   /** what the hole card is set to */
-  choice: { purpose: 'hinge', size: 'keep', custom: 0, shape: /** @type {FixShape | 'upright' | 'leave'} */ ('flatTop') },
+  choice: { purpose: 'hinge', size: 'keep', custom: 0, shape: /** @type {FixShape | 'upright' | 'leave'} */ ('flatTop'), leadIn: true, leadSize: 0 },
+  /** @type {{ key: string, list: { part: number, zmin: number, round: number, growth: number, isRound: boolean, area: number }[] } | null} */
+  bottom: null,
   /** @type {Map<number, Int32Array>} per edited part: triangle -> triangle in the file as opened */
   origins: new Map(),
   /** @type {{ label: string, mats: number[][], model?: ModelData, holes?: FoundHole[], origins?: Map<number, Int32Array> }[]} */
@@ -361,6 +363,7 @@ function refresh() {
   renderOrientation();
   renderSupports();
   renderStrength();
+  renderEdges();
   renderViewButtons();
   for (const el of document.querySelectorAll('[data-needs-model]')) /** @type {HTMLButtonElement} */ (el).disabled = state.busy;
 }
@@ -616,12 +619,18 @@ function renderHoleCard() {
   const d = f.hole.radius * 2;
   const row = (f.hole.segments ?? 1) > 1 ? `, ${(f.hole.segment ?? 0) + 1} of ${f.hole.segments} in a row` : '';
   const head = `<h3>\u00d8${d.toFixed(2)} mm hole, ${fmt(f.hole.length)} mm long${row}</h3>`;
-  if (st === 'fine') {
-    card.innerHTML = `${head}<p class="why">It points within ${state.profile.overhang}\u00b0 of upright, so it prints round as the part sits now. Nothing to fix.</p>`;
-    return;
-  }
-  if (st === 'shaped') {
-    card.innerHTML = `${head}<p class="why">This hole already has a teardrop, flat top or diamond shape, so it prints without support. Check that its point faces up.</p>`;
+  const c0 = state.choice;
+  if (!c0.leadSize) c0.leadSize = leadInSize(f.hole.radius);
+  const leadSizes = [...new Set([0.3, 0.4, 0.5, 0.6, 0.8, 1, c0.leadSize])].sort((x, y) => x - y);
+  const leadPick = `<select class="mk-input" data-hole-field="leadSize">${leadSizes.map((v) => `<option value="${v}" ${v === c0.leadSize ? 'selected' : ''}>${v} mm</option>`).join('')}</select>`;
+  if (st === 'fine' || st === 'shaped') {
+    const why = st === 'fine'
+      ? `It points within ${state.profile.overhang}\u00b0 of upright, so it prints round as the part sits now. Nothing to fix.`
+      : 'This hole already has a teardrop, flat top or diamond shape, so it prints without support. Check that its point faces up.';
+    card.innerHTML = `${head}<p class="why">${why}</p>
+      ${canEdit(f) ? `<label class="inline-field">Lead-in chamfer ${leadPick}</label>
+      <p class="mk-muted small">A small 45\u00b0 chamfer on each open end, so a pin, bolt or filament finds the hole and slides in.</p>
+      <div class="btn-row"><button class="mk-btn" data-hole-act="lead">Add lead-in chamfer</button></div>` : ''}`;
     return;
   }
   if (!canEdit(f)) {
@@ -661,7 +670,8 @@ function renderHoleCard() {
       </label>
       ${c.size === 'custom' ? `<label>Diameter (mm) <input class="mk-input" type="number" step="0.05" min="${d.toFixed(2)}" value="${(c.custom || d).toFixed(2)}" data-hole-field="custom"></label>` : ''}
       </div>
-      <p class="mk-muted small">Cutting can only make a hole bigger. To make one smaller, change it in your design tool.</p>`
+      <p class="mk-muted small">Cutting can only make a hole bigger. To make one smaller, change it in your design tool.</p>
+      <label class="inline-field"><input type="checkbox" data-hole-field="leadIn" ${c.leadIn ? 'checked' : ''}> Lead-in chamfer on the open ends ${leadPick}</label>`
         : ''
     }
     <div class="btn-row">
@@ -698,6 +708,7 @@ function selectHole(id) {
     state.choice.shape = p.shape;
     state.choice.size = 'keep';
     state.choice.custom = 0;
+    state.choice.leadSize = leadInSize(f.hole.radius);
   }
   state.object = f.object;
   renderHoles();
@@ -724,7 +735,8 @@ async function applyHoleChoice(all) {
   const targets = all === 'row' ? rowHoles(f) : all ? matchingHoles(f, state.holes.filter((h) => state.plateOf[h.object] === state.plate && canEdit(h)), statusOf) : [f];
   // Keep each matching hole's own size unless a bigger size was asked for.
   const extra = chosenRadius(f) - f.hole.radius;
-  const fixes = targets.map((t) => ({ found: t, shape, radius: t.hole.radius + Math.max(0, extra), up: upOf(pl.mats[t.object]) }));
+  const lead = state.choice.leadIn ? state.choice.leadSize : 0;
+  const fixes = targets.map((t) => ({ found: t, shape, radius: t.hole.radius + Math.max(0, extra), up: upOf(pl.mats[t.object]), leadIn: lead }));
   setBusy(true, targets.length > 1 ? `Reshaping ${targets.length} holes` : 'Reshaping the hole');
   try {
     const res = await applyHoleFixes(m, fixes, state.origins);
@@ -741,6 +753,141 @@ async function applyHoleChoice(all) {
     toast(`The hole couldn't be reshaped: ${e instanceof Error ? e.message : e}`, 'warn');
   } finally {
     setBusy(false);
+  }
+}
+
+/**
+ * Run a mesh edit with the busy screen, undo, and fresh hole lists for the parts it changed.
+ * @param {string} label for Undo
+ * @param {string} busy
+ * @param {() => Promise<{ model: ModelData, origins: Map<number, Int32Array>, parts: number[], removed: number }>} run
+ * @param {string} done toast
+ */
+async function runEdit(label, busy, run, done) {
+  const m = state.model;
+  if (!m || !state.placement || state.busy) return;
+  setBusy(true, busy);
+  try {
+    const res = await run();
+    pushUndo(label, { model: m, holes: state.holes, origins: state.origins });
+    swapModel(res.model);
+    state.origins = res.origins;
+    const changed = new Set(res.parts);
+    state.holes = [...state.holes.filter((h) => !changed.has(h.part)), ...res.parts.flatMap((pi) => holesInPart(res.model, pi))];
+    state.selHole = null;
+    state.bottom = null;
+    refresh();
+    toast(done, 'ok');
+  } catch (e) {
+    toast(`That change couldn't be made: ${e instanceof Error ? e.message : e}`, 'warn');
+  } finally {
+    setBusy(false);
+  }
+}
+
+function addLeadIn() {
+  const f = selectedHole();
+  const pl = state.placement;
+  if (!f || !pl) return;
+  const size = state.choice.leadSize;
+  runEdit('lead-in chamfer on a hole', 'Cutting the lead-in chamfer', () => applyHoleFixes(/** @type {ModelData} */ (state.model), [{ found: f, shape: null, radius: f.hole.radius, up: upOf(pl.mats[f.object]), leadIn: size }], state.origins), `Added a ${size} mm lead-in chamfer. Undo takes it back.`);
+}
+
+/** Counterbores on the plate on show, as the parts sit now. */
+function plateCounterbores() {
+  const m = state.model;
+  const pl = state.placement;
+  if (!m || !pl) return [];
+  return findAllCounterbores(m, state.holes.filter((h) => state.plateOf[h.object] === state.plate && canEdit(h)), (o) => upOf(pl.mats[o]));
+}
+
+/** @param {number | 'all'} which */
+function bridgeCounterbore(which) {
+  const all = plateCounterbores();
+  const list = which === 'all' ? all : all.slice(which, which + 1);
+  if (!list.length) return;
+  runEdit(`stepped bridge in ${list.length} counterbore${list.length === 1 ? '' : 's'}`, 'Cutting the stepped bridges', () => bridgeCounterbores(/** @type {ModelData} */ (state.model), list, state.profile.layer, state.origins), `Stepped bridge cut into ${list.length} counterbore${list.length === 1 ? '' : 's'}. Undo takes it back.`);
+}
+
+let bottomJob = 0;
+/** Measure the chosen object's bottom edge (once per pose and mesh). */
+async function measureBottom() {
+  const m = state.model;
+  const pl = state.placement;
+  if (!m || !pl) return;
+  const key = `${state.modelRev}|${state.object}|${pl.mats[state.object].map((x) => x.toFixed(5)).join(',')}`;
+  if (state.bottom?.key === key) return;
+  const job = ++bottomJob;
+  try {
+    const list = await bottomEdges(m, state.object, pl.mats[state.object]);
+    if (job !== bottomJob) return;
+    state.bottom = { key, list };
+    renderEdges();
+  } catch (e) {
+    $('bottom-result').textContent = `The bottom edge couldn't be checked: ${e instanceof Error ? e.message : e}`;
+  }
+}
+
+/** @param {number} part */
+function partEditable(part) {
+  const m = /** @type {ModelData} */ (state.model);
+  return m.format !== '3mf' || !!m.parts[part].source?.whole;
+}
+
+/** @param {'round' | 'foot'} kind */
+function chamferBottom(kind) {
+  const m = state.model;
+  const pl = state.placement;
+  const b = state.bottom;
+  if (!m || !pl || !b) return;
+  // An elephant-foot chamfer goes on the main part only: inlaid labels and logos keep their exact outline.
+  const editable = b.list.filter((p) => partEditable(p.part));
+  const biggest = editable.reduce((best, p) => (!best || p.area > best.area ? p : best), /** @type {typeof editable[number] | null} */ (null));
+  const parts = kind === 'round' ? editable.filter((p) => p.isRound) : biggest ? [biggest] : [];
+  if (!parts.length) {
+    toast('This part shares its mesh with another part in the 3MF, so it can\u2019t be cut here yet.', 'warn');
+    return;
+  }
+  const height = kind === 'round' ? Math.max(...parts.filter((p) => p.isRound).map((p) => p.round)) : Number(/** @type {HTMLSelectElement} */ ($('foot-size')).value) || 0.4;
+  runEdit(kind === 'round' ? 'chamfer the rounded bottom edge' : 'elephant-foot chamfer', 'Cutting the bottom chamfer', () => chamferBottoms(m, parts, pl.mats[state.object], height, state.profile.layer, state.origins), `The bottom edge is now a ${fmt(height)} mm, 45\u00b0 chamfer. Undo takes it back.`);
+}
+
+function renderEdges() {
+  const m = state.model;
+  const pl = state.placement;
+  if (!m || !pl) return;
+  const cbs = plateCounterbores();
+  $('cb-summary').textContent = cbs.length
+    ? `${cbs.length} pocket${cbs.length === 1 ? '' : 's'} printed face down under a narrower hole. The ring of ceiling hangs in the air and sags.`
+    : 'No counterbores printed face down on this plate.';
+  const multi = new Set(cbs.map((c) => c.object)).size > 1;
+  $('cb-list').innerHTML = cbs
+    .map((c, i) => `<li class="hole-row"><span class="h-main"><span>\u00d8${(c.cb.wide.radius * 2).toFixed(1)} mm pocket under a \u00d8${(c.cb.narrow.radius * 2).toFixed(1)} mm hole</span>${multi ? `<span class="h-sub">${esc(m.objects[c.object].name)}</span>` : ''}</span><button class="mk-btn" data-cb="${i}">Bridge it</button></li>`)
+    .join('');
+  $('btn-cb-all').hidden = cbs.length < 2;
+  $('btn-cb-all').textContent = `Bridge all ${cbs.length}`;
+  const key = `${state.modelRev}|${state.object}|${pl.mats[state.object].map((x) => x.toFixed(5)).join(',')}`;
+  const b = state.bottom?.key === key ? state.bottom : null;
+  const out = $('bottom-result');
+  const roundBtn = $('btn-bottom-round');
+  if (!b) {
+    out.textContent = 'Checking the bottom edge\u2026';
+    roundBtn.hidden = true;
+    measureBottom();
+    return;
+  }
+  const round = Math.max(0, ...b.list.filter((p) => p.isRound).map((p) => p.round));
+  const name = m.objects[state.object].name;
+  if (round >= 0.4) {
+    out.textContent = `${name} has a rounded bottom edge about ${fmt(round)} mm tall. It starts steeper than 45\u00b0, so the first layers can droop or curl. A 45\u00b0 chamfer prints cleaner.`;
+    roundBtn.hidden = false;
+    roundBtn.textContent = `Make it a ${fmt(round)} mm chamfer`;
+  } else {
+    const chamfer = Math.max(0, ...b.list.map((p) => p.round));
+    out.textContent = chamfer >= 0.2
+      ? `${name} already has a bottom chamfer about ${fmt(chamfer)} mm tall, which prints cleanly.`
+      : `${name} has a sharp bottom edge. A small chamfer hides elephant foot, the first layer squashed wider than the part.`;
+    roundBtn.hidden = true;
   }
 }
 
@@ -1365,6 +1512,7 @@ $('object-select').addEventListener('change', (e) => {
   renderOrientation();
   renderSupports();
   renderStrength();
+  renderEdges();
   viewer.setRings(state.rings ? state.object : -1);
 });
 $('btn-pick').addEventListener('click', () => {
@@ -1422,8 +1570,11 @@ $('hole-card').addEventListener('change', (e) => {
     c.purpose = t.value;
     c.shape = (PURPOSES.find((p) => p.id === t.value) ?? PURPOSES[0]).shape;
     c.size = 'keep';
+    c.leadIn = !['wire', 'looks'].includes(t.value);
   } else if (t.dataset.holeField === 'size') c.size = t.value;
   else if (t.dataset.holeField === 'custom') c.custom = Number(t.value) || 0;
+  else if (t.dataset.holeField === 'leadIn') c.leadIn = t.checked;
+  else if (t.dataset.holeField === 'leadSize') c.leadSize = Number(t.value) || 0.4;
   renderHoleCard();
 });
 $('hole-card').addEventListener('click', (e) => {
@@ -1433,6 +1584,7 @@ $('hole-card').addEventListener('click', (e) => {
   if (act === 'apply') applyHoleChoice(false);
   else if (act === 'apply-all') applyHoleChoice(true);
   else if (act === 'apply-row') applyHoleChoice('row');
+  else if (act === 'lead') addLeadIn();
   else if (act === 'upright') turnHoleUpright();
   else if (act === 'leave') leaveHoleRound();
 });
@@ -1452,6 +1604,13 @@ document.addEventListener('keydown', (e) => {
   }
 });
 $('btn-fins').addEventListener('click', addFins);
+$('cb-list').addEventListener('click', (e) => {
+  const b = /** @type {HTMLElement} */ (e.target).closest('[data-cb]');
+  if (b) bridgeCounterbore(Number(/** @type {HTMLElement} */ (b).dataset.cb));
+});
+$('btn-cb-all').addEventListener('click', () => bridgeCounterbore('all'));
+$('btn-bottom-round').addEventListener('click', () => chamferBottom('round'));
+$('btn-foot').addEventListener('click', () => chamferBottom('foot'));
 /** @type {any} */ (viewer).onRotate = (/** @type {number} */ i, /** @type {number[]} */ rot) => {
   if (!state.placement) return;
   pushUndo('turn by dragging the rings');

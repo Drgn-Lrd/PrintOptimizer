@@ -7,7 +7,7 @@ It's built on design-for-printing techniques that Slant 3D shares openly, plus o
 each credited in the app under **How it works**. PrintOptimizer is an independent project, not made or
 endorsed by Slant 3D.
 
-## What works now (milestones 1 to 3)
+## What works now (milestones 1 to 4)
 
 - Opens STL and 3MF files, including OrcaSlicer, Snapmaker Orca, Bambu Studio and PrusaSlicer projects with paint.
 - Shows the model on your printer's bed (Snapmaker U1 by default) with an overhang heat map.
@@ -21,7 +21,13 @@ endorsed by Slant 3D.
 - Fin supports and bed pads: thin breakaway walls under overhangs and beside tilted parts, and a thin pad that keeps
   a part standing on an edge stuck to the bed. In a 3MF they're saved as their own parts (Support fins, Bed pad), so
   they can be deleted in the slicer. Both come from [support-fins](https://github.com/gittrahan/support-fins).
-- Undo for every turn, tilt and hole change.
+- Turning rings: drag around a part to turn it, snapping every 5 degrees, and a view cube to look square at any side.
+- Lead-in chamfers on hole ends, so pins, bolts and filament slide in.
+- Counterbores printed face down get a stepped bridge (a strip one layer tall, then a square).
+- Bottom edges: a rounded edge at the bed becomes a 45 degree chamfer, and a small chamfer on a sharp edge hides
+  elephant foot (on the main part only, so inlaid labels keep their outline).
+- Undo and Redo (Ctrl+Z, Ctrl+Y) for every turn, tilt and change to the mesh.
+- If the browser can't draw 3D (WebGL off), every check, fix and export still works.
 - Checks: overhangs past the limit, bed contact, watertight mesh, fits the bed. Short flat ceilings that
   will bridge, faces hidden between parts, and sideways holes are counted separately.
 - Sideways holes: every round hole is found and judged against the way the part sits. Pick one, say what
@@ -44,7 +50,7 @@ Milestones:
 1. Foundations (done)
 2. Sideways holes (done)
 3. Orientation for strength and fin supports (done)
-4. Counterbores, lead-in chamfers on hole ends, and bottom edges
+4. Counterbores, lead-in chamfers on hole ends, and bottom edges (done)
 5. Fits and clearances, with a calibration print
 6. Replace the hardware
 7. Feature library
@@ -67,6 +73,7 @@ any local web server (browsers block JavaScript modules opened straight from a f
 | `js/hole-work.js` | Finding sideways holes, what each is for, and cutting the new shapes |
 | `js/sample.js` | The built-in sample bracket |
 | `js/fin-work.js`, `js/fin-worker.js` | Fins, bed pads and the strength check, through support-fins |
+| `vendor/three-addons/` | three.js TransformControls (MIT), for the turning rings |
 | `vendor/support-fins/` | The [support-fins](https://github.com/gittrahan/support-fins) engine by gittrahan, MIT, copied unchanged (see its README) |
 | `js/load-worker.js` | Reads files in the background |
 | `vendor/mesh-kit/` | Pinned copy of [mesh-kit](https://github.com/Drgn-Lrd/mesh-kit), the code shared with MeshPainter (version in `VERSION`) |

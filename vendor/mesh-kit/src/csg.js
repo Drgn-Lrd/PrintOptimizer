@@ -30,7 +30,7 @@ export function loadManifold() {
  * Subtract solids from a part.
  * @param {Float32Array} positions the part's vertices
  * @param {Uint32Array} indices the part's triangles (0-based into positions)
- * @param {(wasm: any) => any[]} makeCutters builds the Manifold solids to remove
+ * @param {(wasm: any, part: any) => any[]} makeCutters builds the Manifold solids to remove (it gets the part too, to slice or measure)
  * @returns {Promise<CutResult>}
  */
 export async function cutPart(positions, indices, makeCutters) {
@@ -49,7 +49,7 @@ export async function cutPart(positions, indices, makeCutters) {
     const partId = part.originalID();
     const before = part.volume();
     let result = part;
-    for (const c of makeCutters(wasm)) {
+    for (const c of makeCutters(wasm, part)) {
       trash.push(c);
       result = result.subtract(c);
       trash.push(result);
@@ -97,5 +97,25 @@ export async function cutPart(positions, indices, makeCutters) {
         /* already freed */
       }
     }
+  }
+}
+
+/**
+ * Run a measurement on a part as a Manifold solid, then free it.
+ * @template T
+ * @param {Float32Array} positions
+ * @param {Uint32Array} indices
+ * @param {(wasm: any, part: any) => T} fn
+ * @returns {Promise<T>}
+ */
+export async function withPart(positions, indices, fn) {
+  const wasm = await loadManifold();
+  const mesh = new wasm.Mesh({ numProp: 3, vertProperties: new Float32Array(positions), triVerts: new Uint32Array(indices) });
+  mesh.merge();
+  const part = new wasm.Manifold(mesh);
+  try {
+    return fn(wasm, part);
+  } finally {
+    part.delete();
   }
 }

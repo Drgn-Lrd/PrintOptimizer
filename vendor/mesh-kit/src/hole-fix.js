@@ -136,3 +136,51 @@ export function openEnds(positions, indices, hole) {
 
 /** Clearance hole diameters (ISO 273 normal fit), mm. */
 export const CLEARANCE = /** @type {Record<string, number>} */ ({ M2: 2.4, 'M2.5': 2.9, M3: 3.4, M4: 4.5, M5: 5.5, M6: 6.6, M8: 9 });
+
+/**
+ * Lead-in chamfers: a 45 degree cone cut into each open end of a hole, so a
+ * pin, bolt or length of filament finds the hole and slides in without
+ * catching on the first layers.
+ * @param {any} wasm Manifold module
+ * @param {Hole} hole in the part's coordinates
+ * @param {object} o
+ * @param {number} o.size chamfer depth and widening, mm
+ * @param {boolean[]} o.openEnds [start, end] along the axis
+ * @param {number} [o.radius] radius of the hole's round part (default the hole's)
+ * @returns {any[]} Manifold solids to cut
+ */
+export function leadInCutters(wasm, hole, o) {
+  const { CrossSection } = wasm;
+  const r = o.radius ?? hole.radius;
+  const c = o.size;
+  const a = hole.axis;
+  /** @type {any[]} */
+  const out = [];
+  for (const end of [0, 1]) {
+    if (!o.openEnds[end]) continue;
+    const sign = end === 1 ? 1 : -1;
+    const z = a.map((v) => v * sign); // local z points out of the hole at this end
+    const t = Math.abs(z[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+    let x = [z[1] * t[2] - z[2] * t[1], z[2] * t[0] - z[0] * t[2], z[0] * t[1] - z[1] * t[0]];
+    const xl = Math.hypot(x[0], x[1], x[2]);
+    x = x.map((v) => v / xl);
+    const y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
+    const face = hole.center.map((p, k) => p + sign * (hole.length / 2) * a[k]);
+    const origin = face.map((p, k) => p - c * z[k]);
+    const base = CrossSection.circle(r, 96);
+    const cone = base.extrude(c, 0, 0, [(r + c) / r, (r + c) / r]);
+    const capCs = CrossSection.circle(r + c, 96);
+    const cap = capCs.extrude(0.6).translate([0, 0, c]);
+    const both = cone.add(cap);
+    base.delete(); capCs.delete(); cone.delete(); cap.delete();
+    const m = [x[0], x[1], x[2], 0, y[0], y[1], y[2], 0, z[0], z[1], z[2], 0, origin[0], origin[1], origin[2], 1];
+    out.push(both.transform(m));
+    both.delete();
+  }
+  return out;
+}
+
+/** A sensible lead-in size for a hole: about a fifth of the diameter, 0.3 to 1 mm. */
+export function leadInSize(radius) {
+  return Math.round(Math.min(1, Math.max(0.3, radius * 0.4)) * 10) / 10;
+}

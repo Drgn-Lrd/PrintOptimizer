@@ -7,7 +7,7 @@
 <meta name="claude:search" content="A browser tool for 3D printing that opens STL and 3MF models, shows them on a printer bed with an overhang heat map, finds sideways holes and reshapes them as teardrops or diamonds, suggests the best orientation, and saves the model again without losing 3MF colors or slicer settings. Dark and parchment themes. Similar to a slicer preview or a printability checker.">
 <meta name="description" content="Find the parts of an STL or 3MF model that print badly and fix them for the way you'll use the part. Runs in your browser; nothing is uploaded.">
 <link rel="stylesheet" href="vendor/mesh-kit/src/theme.css">
-<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/app.css?v=0.4.0">
 </head>
 <body>
 <header class="topbar">
@@ -109,6 +109,26 @@
       <div id="hole-card" class="hole-card" hidden></div>
     </section>
 
+    <section id="edges-section">
+      <h2>Pockets and bottom edges</h2>
+      <h3 class="subhead">Counterbores</h3>
+      <p id="cb-summary" class="mk-muted small">Open a model to check its counterbores.</p>
+      <ul id="cb-list" class="hole-list"></ul>
+      <div class="btn-row"><button id="btn-cb-all" class="mk-btn" hidden>Bridge all</button></div>
+      <p class="mk-muted small">The stepped bridge cuts a strip one layer tall above the pocket, then a square, so the slicer bridges in straight lines and the hole starts on solid layers.</p>
+      <h3 class="subhead">Bottom edge</h3>
+      <p id="bottom-result" class="fin-result">Open a model to check its bottom edge.</p>
+      <div class="btn-row"><button id="btn-bottom-round" class="mk-btn primary" hidden>Make it a chamfer</button></div>
+      <label class="inline-field">Elephant-foot chamfer
+        <select id="foot-size" class="mk-input">
+          <option value="0.2">0.2 mm</option>
+          <option value="0.4" selected>0.4 mm</option>
+          <option value="0.6">0.6 mm</option>
+        </select>
+        <button id="btn-foot" class="mk-btn" data-needs-model disabled>Add</button>
+      </label>
+    </section>
+
     <section>
       <h2>Orientation</h2>
       <div id="object-row" class="form" hidden>
@@ -204,6 +224,8 @@
     <li><strong>Finds sideways holes</strong> and asks what each one is for, then reshapes it as a teardrop, flat-top teardrop or diamond, or turns the part so the hole is upright. Undo takes any change back.</li>
     <li><strong>Sets the orientation:</strong> drag the rings around a part to turn it (it snaps every 5°), click the face that goes on the bed, turn it in steps, tilt it 45°, or let it suggest the best sides. Set the way a part gets pulled in use, and it says whether the layers run with that pull or across it, and can turn it to the strongest pose that still prints well.</li>
     <li><strong>Adds fin supports and bed pads</strong> with support-fins: thin breakaway walls under overhangs and beside tilted parts, and a thin pad that keeps a part standing on an edge stuck to the bed. They save as their own parts in a 3MF.</li>
+    <li><strong>Lead-in chamfers</strong> on hole ends, so pins, bolts and filament slide in without catching.</li>
+    <li><strong>Counterbores</strong> printed face down get a stepped bridge, and <strong>bottom edges</strong> that are rounded become 45° chamfers. A small chamfer on a sharp bottom edge hides elephant foot.</li>
     <li><strong>Undo and Redo</strong> (Ctrl+Z and Ctrl+Y) cover every turn, tilt and hole change.</li>
     <li><strong>View cube:</strong> click a side of the small cube in the corner to look square at that side, or Home to go back.</li>
     <li><strong>Saves safely:</strong> a 3MF keeps its colors, paint, plates and slicer settings. Only the parts you changed are rewritten, and every export is read back and checked.</li>
@@ -213,8 +235,8 @@
     <li><span class="done">Done:</span> open, view, orient and save STL and 3MF.</li>
     <li><span class="done">Done:</span> sideways holes.</li>
     <li><span class="done">Done:</span> fin supports, bed pads and the strength check, from support-fins.</li>
-    <li><span class="now">Next:</span> counterbores, lead-in chamfers on hole ends for pins and filament, and bottom edges (chamfer instead of fillet).</li>
-    <li>Fits and clearances for PLA, PETG, ASA-CF and TPU.</li>
+    <li><span class="done">Done:</span> counterbores, lead-in chamfers on hole ends, and bottom edges (chamfer instead of fillet, elephant foot).</li>
+    <li><span class="now">Next:</span> fits and clearances for PLA, PETG, ASA-CF and TPU.</li>
     <li>Replace the hardware: printed bolts, nuts, pins and rivets, or joints that need none.</li>
     <li>A library of pins, latches and snap fits.</li>
     <li>Deeper checks: thin walls, small features, print-in-place gaps.</li>
@@ -248,6 +270,6 @@
     setTimeout(function () { if (!window.__poReady) show('the page script did not finish loading. Try reloading; if it keeps happening, the browser may be blocking JavaScript modules.'); }, 8000);
   })();
 </script>
-<script type="module" src="js/app.js"></script>
+<script type="module" src="js/app.js?v=0.4.0"></script>
 </body>
 </html>

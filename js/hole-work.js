@@ -9,15 +9,18 @@
  */
 import { findHoles } from '../vendor/mesh-kit/src/holes.js';
 import { buildVertexFaces, buildNeighbors } from '../vendor/mesh-kit/src/mesh-topology.js';
-import { cutPart } from '../vendor/mesh-kit/src/csg.js';
-import { holeCutter, openEnds, CLEARANCE } from '../vendor/mesh-kit/src/hole-fix.js';
+import { cutPart, withPart } from '../vendor/mesh-kit/src/csg.js';
+import { holeCutter, openEnds, CLEARANCE, leadInCutters, leadInSize } from '../vendor/mesh-kit/src/hole-fix.js';
+import { findCounterbores, bridgeCutters } from '../vendor/mesh-kit/src/counterbore.js';
+import { measureBottomRound, bottomChamferCutters } from '../vendor/mesh-kit/src/bottom-edge.js';
+import { transformPositions, invert12 } from '../vendor/mesh-kit/src/transform.js';
 import { replacePart } from '../vendor/mesh-kit/src/model-edit.js';
 
 /** @typedef {import('../vendor/mesh-kit/src/model-data.js').ModelData} ModelData */
 /** @typedef {import('../vendor/mesh-kit/src/holes.js').Hole} Hole */
 /** @typedef {'teardrop' | 'flatTop' | 'diamond'} FixShape */
 
-export { CLEARANCE };
+export { CLEARANCE, leadInSize };
 
 /**
  * @typedef {object} FoundHole
@@ -141,10 +144,46 @@ export function matchingHoles(a, all, status) {
 /**
  * @typedef {object} HoleFix
  * @property {FoundHole} found
- * @property {FixShape} shape
+ * @property {FixShape | null} shape null to leave the shape as it is (a lead-in chamfer only)
  * @property {number} radius new round radius, mm (never smaller than the hole)
  * @property {number[]} up print's up direction in loaded coordinates
+ * @property {number} [leadIn] lead-in chamfer size on the open ends, mm (0 or missing for none)
  */
+
+/**
+ * @typedef {object} CutJob
+ * @property {number} part
+ * @property {(wasm: any, solid: any, pos: Float32Array, idx: Uint32Array) => any[]} cutters
+ * @property {number[]} [world] cut in print coordinates: this placement is applied first and undone after
+ */
+
+/**
+ * Cut solids out of parts. Returns a new model; the old one is untouched, so
+ * undo is keeping it.
+ * @param {ModelData} model
+ * @param {CutJob[]} jobs one per part
+ * @param {Map<number, Int32Array>} origins per part: current triangle -> triangle in the original file (or -1)
+ * @returns {Promise<{ model: ModelData, origins: Map<number, Int32Array>, parts: number[], removed: number }>}
+ */
+export async function cutParts(model, jobs, origins) {
+  let m = model;
+  const next = new Map(origins);
+  let removed = 0;
+  for (const job of jobs) {
+    const pi = job.part;
+    const { pos, idx } = partMesh(m, pi);
+    const work = job.world ? transformPositions(job.world, pos) : pos;
+    const res = await cutPart(work, idx, (w, solid) => job.cutters(w, solid, work, idx));
+    const before = next.get(pi) ?? identity(m.parts[pi].faceCount);
+    const orig = new Int32Array(res.source.length);
+    for (let t = 0; t < orig.length; t++) orig[t] = res.source[t] >= 0 ? before[res.source[t]] : -1;
+    next.set(pi, orig);
+    const back = job.world ? transformPositions(invert12(job.world), res.positions) : res.positions;
+    m = replacePart(m, pi, back, res.indices, res.source);
+    removed += res.removedVolume;
+  }
+  return { model: m, origins: next, parts: jobs.map((j) => j.part), removed };
+}
 
 /**
  * Cut new hole shapes into the model. Returns a new model; the old one is
@@ -161,22 +200,113 @@ export async function applyHoleFixes(model, fixes, origins) {
     if (!byPart.has(f.found.part)) byPart.set(f.found.part, []);
     /** @type {HoleFix[]} */ (byPart.get(f.found.part)).push(f);
   }
-  let m = model;
-  const next = new Map(origins);
-  let removed = 0;
-  for (const [pi, list] of byPart) {
-    const { pos, idx } = partMesh(m, pi);
-    const res = await cutPart(pos, idx, (w) =>
-      list.map((f) => holeCutter(w, f.found.hole, { shape: f.shape, radius: f.radius, up: f.up, openEnds: openEnds(pos, idx, f.found.hole) })),
-    );
-    const before = next.get(pi) ?? identity(m.parts[pi].faceCount);
-    const orig = new Int32Array(res.source.length);
-    for (let t = 0; t < orig.length; t++) orig[t] = res.source[t] >= 0 ? before[res.source[t]] : -1;
-    next.set(pi, orig);
-    m = replacePart(m, pi, res.positions, res.indices, res.source);
-    removed += res.removedVolume;
+  /** @type {CutJob[]} */
+  const jobs = [...byPart].map(([pi, list]) => ({
+    part: pi,
+    cutters: (w, _solid, pos, idx) =>
+      list.flatMap((f) => {
+        const ends = openEnds(pos, idx, f.found.hole);
+        const out = f.shape ? [holeCutter(w, f.found.hole, { shape: f.shape, radius: f.radius, up: f.up, openEnds: ends })] : [];
+        if (f.leadIn && f.leadIn > 0) out.push(...leadInCutters(w, f.found.hole, { size: f.leadIn, openEnds: ends, radius: f.radius }));
+        return out;
+      }),
+  }));
+  return cutParts(model, jobs, origins);
+}
+
+/**
+ * @typedef {object} FoundCounterbore
+ * @property {number} part
+ * @property {number} object
+ * @property {import('../vendor/mesh-kit/src/counterbore.js').Counterbore} cb
+ */
+
+/**
+ * Wide pockets printed under narrow holes, for each part as it sits.
+ * @param {ModelData} m
+ * @param {FoundHole[]} holes
+ * @param {(object: number) => number[]} upFor print's up in each object's loaded coordinates
+ * @returns {FoundCounterbore[]}
+ */
+export function findAllCounterbores(m, holes, upFor) {
+  /** @type {Map<number, FoundHole[]>} */
+  const byPart = new Map();
+  for (const f of holes) {
+    if (!byPart.has(f.part)) byPart.set(f.part, []);
+    /** @type {FoundHole[]} */ (byPart.get(f.part)).push(f);
   }
-  return { model: m, origins: next, parts: [...byPart.keys()], removed };
+  /** @type {FoundCounterbore[]} */
+  const out = [];
+  for (const [pi, list] of byPart) {
+    const object = m.parts[pi].objectIndex;
+    for (const cb of findCounterbores(list.map((f) => f.hole), upFor(object))) out.push({ part: pi, object, cb });
+  }
+  return out;
+}
+
+/**
+ * Stepped bridges for counterbores.
+ * @param {ModelData} model
+ * @param {FoundCounterbore[]} list
+ * @param {number} layer
+ * @param {Map<number, Int32Array>} origins
+ */
+export function bridgeCounterbores(model, list, layer, origins) {
+  /** @type {Map<number, FoundCounterbore[]>} */
+  const byPart = new Map();
+  for (const c of list) {
+    if (!byPart.has(c.part)) byPart.set(c.part, []);
+    /** @type {FoundCounterbore[]} */ (byPart.get(c.part)).push(c);
+  }
+  return cutParts(model, [...byPart].map(([part, cs]) => ({ part, cutters: (w) => cs.flatMap((c) => bridgeCutters(w, c.cb, layer)) })), origins);
+}
+
+/**
+ * The parts of an object that touch the bed, with how far a rounded bottom
+ * edge goes up on each.
+ * @param {ModelData} m
+ * @param {number} object
+ * @param {number[]} mat the object's placement
+ * @returns {Promise<{ part: number, zmin: number, round: number, growth: number, isRound: boolean, area: number }[]>}
+ */
+export async function bottomEdges(m, object, mat) {
+  const o = m.objects[object];
+  /** @type {{ part: number, zmin: number, round: number, growth: number, isRound: boolean, area: number }[]} */
+  const out = [];
+  let objMin = Infinity;
+  const parts = [];
+  for (let k = 0; k < o.partCount; k++) {
+    const pi = o.firstPart + k;
+    const { pos, idx } = partMesh(m, pi);
+    const world = transformPositions(mat, pos);
+    let zmin = Infinity;
+    for (let i = 2; i < world.length; i += 3) if (world[i] < zmin) zmin = world[i];
+    objMin = Math.min(objMin, zmin);
+    parts.push({ pi, world, idx, zmin });
+  }
+  for (const p of parts) {
+    if (p.zmin > objMin + 0.05) continue;
+    const r = await withPart(p.world, p.idx, (_w, solid) => measureBottomRound(solid, p.zmin));
+    out.push({ part: p.pi, zmin: p.zmin, round: r.height, growth: r.growth, isRound: r.round, area: r.area });
+  }
+  return out;
+}
+
+/**
+ * Turn the bottom of some parts into a 45 degree chamfer of a given height.
+ * @param {ModelData} model
+ * @param {{ part: number, zmin: number }[]} parts
+ * @param {number[]} mat the object's placement (the cut happens as it sits on the bed)
+ * @param {number} height
+ * @param {number} layer
+ * @param {Map<number, Int32Array>} origins
+ */
+export function chamferBottoms(model, parts, mat, height, layer, origins) {
+  return cutParts(
+    model,
+    parts.map((p) => ({ part: p.part, world: mat, cutters: (w, solid) => bottomChamferCutters(w, solid, { height, layer, zmin: p.zmin }) })),
+    origins,
+  );
 }
 
 /** @param {number} n */

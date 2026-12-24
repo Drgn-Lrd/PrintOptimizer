@@ -13,7 +13,7 @@ import { makeSample } from '../js/sample.js';
 import { boxMesh, orcaStyle3mf, twoPlate3mf } from './fixtures.js';
 import { plateShift } from '../vendor/mesh-kit/src/plates.js';
 import { makeSampleWithHoles } from '../js/sample.js';
-import { findAllHoles, upOf, holeStatus, applyHoleFixes, matchingHoles, sizeOptions } from '../js/hole-work.js';
+import { findAllHoles, upOf, holeStatus, applyHoleFixes, matchingHoles, sizeOptions, bottomEdges, chamferBottoms, leadInSize } from '../js/hole-work.js';
 import { invert12, transformPositions, mul12 } from '../vendor/mesh-kit/src/transform.js';
 import { buildFinsFor, strengthVerdict, strongestPose } from '../js/fin-work.js';
 import { weldSoup } from '../vendor/mesh-kit/src/threemf-package.js';
@@ -243,6 +243,26 @@ await test('strength: a pull straight up the layers is poor, and the strongest p
   for (let i = 0; i < m.indices.length; i++) soup.set(m.positions.subarray(m.indices[i] * 3, m.indices[i] * 3 + 3), i * 3);
   const best = strongestPose(soup, [0, 0, 1], 45);
   assert(best && best.quality !== 'poor', 'stronger pose ' + JSON.stringify(best));
+});
+
+await test('milestone 4: lead-in on an upright hole and an elephant-foot chamfer, cut as the part sits', async () => {
+  const m = await makeSampleWithHoles();
+  const pl = new Placement(m, BED);
+  const holes = findAllHoles(m);
+  const up = holes.find((f) => holeStatus(f.hole, upOf(pl.mats[0]), 45) === 'fine');
+  assert(up, 'upright hole');
+  const r1 = await applyHoleFixes(m, [{ found: /** @type {any} */ (up), shape: null, radius: up.hole.radius, up: upOf(pl.mats[0]), leadIn: leadInSize(up.hole.radius) }], new Map());
+  assert(r1.removed > 0.5, 'lead-in removed ' + r1.removed);
+  const pl2 = pl.withModel(r1.model);
+  const be = await bottomEdges(r1.model, 0, pl2.mats[0]);
+  assert(be.length === 1 && !be[0].isRound, 'sharp bottom ' + JSON.stringify(be));
+  const r2 = await chamferBottoms(r1.model, be, pl2.mats[0], 0.4, 0.2, r1.origins);
+  assert(r2.removed > 1, 'chamfer removed ' + r2.removed);
+  const pl3 = pl2.withModel(r2.model);
+  const b = pl3.bounds(0);
+  assert(Math.abs(b.min[2]) < 1e-3, 'still sits on the bed ' + b.min[2]);
+  const after = await bottomEdges(r2.model, 0, pl3.mats[0]);
+  assert(!after[0].isRound && after[0].round >= 0.2, 'now a chamfer ' + JSON.stringify(after));
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
