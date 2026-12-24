@@ -119,3 +119,40 @@ export async function withPart(positions, indices, fn) {
     part.delete();
   }
 }
+
+/**
+ * Smallest distance between pairs of parts, for the print-in-place check.
+ * Each part is built once. A pair that overlaps or touches reads 0; a pair
+ * farther apart than the search length reads the search length.
+ * @param {{ positions: Float32Array, indices: Uint32Array }[]} parts
+ * @param {[number, number][]} pairs indices into parts
+ * @param {number} search mm
+ * @returns {Promise<number[]>} one distance per pair; NaN where a part isn't a closed solid
+ */
+export async function partGaps(parts, pairs, search) {
+  const wasm = await loadManifold();
+  /** @type {Map<number, any>} */
+  const built = new Map();
+  const get = (/** @type {number} */ i) => {
+    if (built.has(i)) return built.get(i);
+    let man = null;
+    try {
+      const mesh = new wasm.Mesh({ numProp: 3, vertProperties: new Float32Array(parts[i].positions), triVerts: new Uint32Array(parts[i].indices) });
+      mesh.merge();
+      man = new wasm.Manifold(mesh);
+      if (man.status() !== 'NoError' || man.isEmpty()) { man.delete(); man = null; }
+    } catch {
+      man = null;
+    }
+    built.set(i, man);
+    return man;
+  };
+  try {
+    return pairs.map(([a, b]) => {
+      const ma = get(a), mb = get(b);
+      return ma && mb ? ma.minGap(mb, search) : NaN;
+    });
+  } finally {
+    for (const m of built.values()) m?.delete();
+  }
+}

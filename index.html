@@ -7,7 +7,7 @@
 <meta name="claude:search" content="A browser tool for 3D printing that opens STL and 3MF models, shows them on a printer bed with an overhang heat map, finds sideways holes and reshapes them as teardrops or diamonds, suggests the best orientation, and saves the model again without losing 3MF colors or slicer settings. Dark and parchment themes. Similar to a slicer preview or a printability checker.">
 <meta name="description" content="Find the parts of an STL or 3MF model that print badly and fix them for the way you'll use the part. Runs in your browser; nothing is uploaded.">
 <link rel="stylesheet" href="vendor/mesh-kit/src/theme.css">
-<link rel="stylesheet" href="css/app.css?v=0.4.0">
+<link rel="stylesheet" href="css/app.css?v=0.5.0">
 </head>
 <body>
 <header class="topbar">
@@ -129,6 +129,38 @@
       </label>
     </section>
 
+    <section id="fits">
+      <h2>Fits and gaps</h2>
+      <h3 class="subhead">Gap table</h3>
+      <p id="gap-intro" class="mk-muted small">How much bigger a hole is than the pin that goes in it.</p>
+      <table class="gap-table">
+        <tbody id="gap-rows"></tbody>
+      </table>
+      <div class="btn-row"><button id="btn-gaps-reset" class="mk-btn">Reset to starting values</button></div>
+      <h3 class="subhead">Fit test print</h3>
+      <p class="mk-muted small">A bar of upright holes, each a little bigger than a 6 mm test pin and marked with its gap in hundredths of a millimeter, plus discs printed inside rings. Print it in the filament set above, then enter what you found.</p>
+      <div class="btn-row"><button id="btn-cal-make" class="mk-btn">Save the test print (3MF)</button></div>
+      <details id="cal-read" class="cal-read">
+        <summary>Enter what you found</summary>
+        <div id="cal-form" class="form"></div>
+        <div class="btn-row"><button id="btn-cal-save" class="mk-btn primary">Update the gap table</button></div>
+      </details>
+      <h3 class="subhead">Pins and parts printed together</h3>
+      <p id="joint-summary" class="mk-muted small">Open a model to find its pins.</p>
+      <ul id="joint-list" class="hole-list"></ul>
+      <p id="pin-summary" class="mk-muted small" hidden></p>
+      <label id="pin-row" class="inline-field" hidden>Pin tip chamfer
+        <select id="pin-size" class="mk-input">
+          <option value="0.3">0.3 mm</option>
+          <option value="0.4" selected>0.4 mm</option>
+          <option value="0.6">0.6 mm</option>
+        </select>
+        <button id="btn-pins" class="mk-btn" data-needs-model disabled>Chamfer pin tips</button>
+      </label>
+      <div class="btn-row"><button id="btn-gap-check" class="mk-btn" data-needs-model disabled>Check gaps between parts</button></div>
+      <p id="gap-result" class="fin-result" hidden></p>
+    </section>
+
     <section>
       <h2>Orientation</h2>
       <div id="object-row" class="form" hidden>
@@ -227,7 +259,8 @@
     <li><strong>Lead-in chamfers</strong> on hole ends, so pins, bolts and filament slide in without catching.</li>
     <li><strong>Counterbores</strong> printed face down get a stepped bridge, and <strong>bottom edges</strong> that are rounded become 45° chamfers. A small chamfer on a sharp bottom edge hides elephant foot.</li>
     <li><strong>Undo and Redo</strong> (Ctrl+Z and Ctrl+Y) cover every turn, tilt and hole change.</li>
-    <li><strong>View cube:</strong> click a side of the small cube in the corner to look square at that side, or Home to go back.</li>
+    <li><strong>Fits:</strong> a gap table for press, snug, sliding and turning fits in PLA, PETG, ASA-CF and TPU, tuned by a test print. Holes can be sized for a pin or a length of filament, pins printed inside holes are checked for room to break free, and pin tips can be chamfered.</li>
+    <li><strong>View cube:</strong> click a face, edge or corner of the small cube in the corner to look from there, drag it to turn the view, or press Home to go back.</li>
     <li><strong>Saves safely:</strong> a 3MF keeps its colors, paint, plates and slicer settings. Only the parts you changed are rewritten, and every export is read back and checked.</li>
   </ul>
   <h3>Roadmap</h3>
@@ -236,10 +269,10 @@
     <li><span class="done">Done:</span> sideways holes.</li>
     <li><span class="done">Done:</span> fin supports, bed pads and the strength check, from support-fins.</li>
     <li><span class="done">Done:</span> counterbores, lead-in chamfers on hole ends, and bottom edges (chamfer instead of fillet, elephant foot).</li>
-    <li><span class="now">Next:</span> fits and clearances for PLA, PETG, ASA-CF and TPU.</li>
-    <li>Replace the hardware: printed bolts, nuts, pins and rivets, or joints that need none.</li>
+    <li><span class="done">Done:</span> fits and clearances for PLA, PETG, ASA-CF and TPU, with a test print.</li>
+    <li><span class="now">Next:</span> replace the hardware: printed bolts, nuts, pins and rivets, or joints that need none.</li>
     <li>A library of pins, latches and snap fits.</li>
-    <li>Deeper checks: thin walls, small features, print-in-place gaps.</li>
+    <li>Deeper checks: thin walls, small features and latches.</li>
     <li>Release polish, then STEP files.</li>
   </ol>
   <h3>Credits</h3>
@@ -270,6 +303,6 @@
     setTimeout(function () { if (!window.__poReady) show('the page script did not finish loading. Try reloading; if it keeps happening, the browser may be blocking JavaScript modules.'); }, 8000);
   })();
 </script>
-<script type="module" src="js/app.js?v=0.4.0"></script>
+<script type="module" src="js/app.js?v=0.5.0"></script>
 </body>
 </html>

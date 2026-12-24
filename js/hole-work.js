@@ -318,7 +318,7 @@ function identity(n) {
 
 /**
  * Hole sizes offered for a purpose. Bolt clearance sizes only make sense for
- * a bolt passing through.
+ * a bolt passing through; pin fits come from the gap table.
  * @param {string} purpose
  * @param {number} diameter current hole diameter, mm
  * @returns {{ value: string, label: string, d: number, ok: boolean }[]}
@@ -327,6 +327,9 @@ export function sizeOptions(purpose, diameter) {
   const out = [{ value: 'keep', label: `Keep \u00d8${diameter.toFixed(2)} mm`, d: diameter, ok: true }];
   if (purpose === 'bolt') {
     for (const [k, d] of Object.entries(CLEARANCE)) out.push({ value: k, label: `${k} clearance (\u00d8${d} mm)`, d, ok: d >= diameter - 0.02 });
+  }
+  if (purpose === 'hinge' || purpose === 'align' || purpose === 'press') {
+    out.push({ value: 'fit', label: 'Fit a pin or filament (from the gap table)', d: diameter, ok: true });
   }
   out.push({ value: 'custom', label: 'Custom size', d: diameter, ok: true });
   return out;

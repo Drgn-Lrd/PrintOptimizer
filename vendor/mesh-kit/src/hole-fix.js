@@ -85,6 +85,7 @@ export function insideSolid(positions, indices, p) {
  * @param {number} o.radius radius of the new round part of the hole
  * @param {number[]} o.up direction of the print's top, in the same coordinates
  * @param {boolean[]} o.openEnds [start, end] along the axis: extend the cutter past ends that open to air
+ * @param {number} [o.keep] radius left uncut in the middle, for a pin printed inside the hole
  * @returns {any} Manifold
  */
 export function holeCutter(wasm, hole, o) {
@@ -110,8 +111,15 @@ export function holeCutter(wasm, hole, o) {
   const start = [hole.center[0] - (hole.length / 2 + e0) * a[0], hole.center[1] - (hole.length / 2 + e0) * a[1], hole.center[2] - (hole.length / 2 + e0) * a[2]];
   const outline = holeOutline(o.shape, o.radius);
   const cs = new CrossSection([outline]);
-  const prism = cs.extrude(len);
+  let prism = cs.extrude(len);
   cs.delete();
+  if (o.keep && o.keep > 0) {
+    const core = wasm.Manifold.cylinder(len + 40, o.keep, o.keep, 128).translate([0, 0, -20]);
+    const cut = prism.subtract(core);
+    core.delete();
+    prism.delete();
+    prism = cut;
+  }
   // columns: local x -> x, local y -> up, local z -> axis, then move to start (column-major 4x4)
   const m = [x[0], x[1], x[2], 0, u[0], u[1], u[2], 0, a[0], a[1], a[2], 0, start[0], start[1], start[2], 1];
   const placed = prism.transform(m);

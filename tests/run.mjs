@@ -17,6 +17,9 @@ import { findAllHoles, upOf, holeStatus, applyHoleFixes, matchingHoles, sizeOpti
 import { invert12, transformPositions, mul12 } from '../vendor/mesh-kit/src/transform.js';
 import { buildFinsFor, strengthVerdict, strongestPose } from '../js/fin-work.js';
 import { weldSoup } from '../vendor/mesh-kit/src/threemf-package.js';
+import { findAllPins, jointsOn, widenHoles, closeParts, testPrint3mf, loadGaps, freePins } from '../js/fit-work.js';
+import { loadManifold } from '../vendor/mesh-kit/src/csg.js';
+globalThis.localStorage ??= /** @type {any} */ ({ getItem: () => null, setItem() {} });
 
 let failed = 0, passed = 0;
 async function test(/** @type {string} */ name, /** @type {() => unknown} */ fn) {
@@ -263,6 +266,37 @@ await test('milestone 4: lead-in on an upright hole and an elephant-foot chamfer
   assert(Math.abs(b.min[2]) < 1e-3, 'still sits on the bed ' + b.min[2]);
   const after = await bottomEdges(r2.model, 0, pl3.mats[0]);
   assert(!after[0].isRound && after[0].round >= 0.2, 'now a chamfer ' + JSON.stringify(after));
+});
+
+await test('milestone 5: a pin printed inside a hole is found, widened to the print-in-place gap, and the test print saves', async () => {
+  const w = await loadManifold();
+  const soup = (/** @type {any} */ man) => { const g = man.getMesh(); return { positions: new Float32Array(g.vertProperties), indices: new Uint32Array(g.triVerts) }; };
+  const block = w.Manifold.cube([20, 20, 6]).subtract(w.Manifold.cylinder(8, 3.2, 3.2, 96).translate([10, 10, -1]));
+  const pin = w.Manifold.cylinder(10, 3, 3, 96).translate([10, 10, 0]);
+  const a = soup(block), b = soup(pin);
+  block.delete(); pin.delete();
+  const nv = a.positions.length / 3;
+  const positions = new Float32Array([...a.positions, ...b.positions]);
+  const indices = new Uint32Array([...a.indices, ...Array.from(b.indices, (i) => i + nv)]);
+  const fa = a.indices.length / 3, fb = b.indices.length / 3;
+  const model = /** @type {any} */ ({ name: 'joint', format: '3mf', positions, indices, faceState: new Uint8Array(fa + fb), subdiv: new Map(),
+    parts: [{ name: 'Block', objectIndex: 0, firstFace: 0, faceCount: fa, firstVertex: 0, vertexCount: nv, extruder: 1 }, { name: 'Pin', objectIndex: 0, firstFace: fa, faceCount: fb, firstVertex: nv, vertexCount: b.positions.length / 3, extruder: 1 }],
+    objects: [{ name: 'Joint', firstPart: 0, partCount: 2 }], filamentColors: [], warnings: [], stats: {} });
+  const res = await write3mf(model, {});
+  const m = await loadModel(src(res.blob), 'joint.3mf');
+  const pl = new Placement(m, BED);
+  const pins = findAllPins(m), holes = findAllHoles(m);
+  const j = jointsOn(pins, holes, pl.mats);
+  assert(j.length === 1 && near(j[0].radial, 0.2, 0.02), 'joint ' + JSON.stringify(j.map((x) => x.radial)));
+  const fuse = loadGaps('PLA').fuse;
+  const r = await widenHoles(m, [{ found: j[0].hole, radius: j[0].pin.hole.radius + fuse, keep: j[0].pin.hole.radius + 0.02 }], pl.mats, 45, new Map());
+  const m2 = r.model;
+  const j2 = jointsOn(findAllPins(m2), findAllHoles(m2), pl.withModel(m2).mats);
+  assert(j2.length === 1 && near(j2[0].radial, fuse, 0.02), 'widened ' + JSON.stringify(j2.map((x) => x.radial)));
+  assert(freePins(m2, findAllPins(m2)).length === 1, 'the pin stands free above the block');
+  const tp = await testPrint3mf('PETG');
+  const back = await loadModel(src(tp.blob), 'fit-test.3mf');
+  assert(back.objects.length === 3 && tp.holeGaps.length === 12, 'test print objects ' + back.objects.length);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

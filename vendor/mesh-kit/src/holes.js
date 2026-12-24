@@ -66,6 +66,8 @@ export function findHoles(positions, indices, opts = {}) {
   let stamp = 0;
   /** @type {Hole[]} */
   const out = [];
+  /** @type {{ hole: Hole, faces: number[], axis: number[] }[]} */
+  const partials = [];
   const edgeDir = (/** @type {number} */ f, /** @type {number} */ k, /** @type {number[]} */ d) => {
     const a = indices[f * 3 + k] * 3, b = indices[f * 3 + ((k + 1) % 3)] * 3;
     d[0] = positions[b] - positions[a]; d[1] = positions[b + 1] - positions[a + 1]; d[2] = positions[b + 2] - positions[a + 2];
@@ -76,17 +78,28 @@ export function findHoles(positions, indices, opts = {}) {
   const d = [0, 0, 0];
   /** @type {number[]} */
   const stack = [];
-  for (let seed = 0; seed < F; seed++) {
-    if (used[seed]) continue;
-    // find a seed edge with a small bend
-    let axis = null;
-    for (let k = 0; k < 3 && !axis; k++) {
-      const g = nb[seed * 3 + k];
+  // Seeds: faces with an edge that bends a little. Longest edges first, so a
+  // hole's long wall facets start their region before the short facets of a
+  // chamfer or lead-in at its ends can claim the wall with the wrong axis.
+  const seedEdge = new Int8Array(F).fill(-1);
+  const seedLen = new Float32Array(F);
+  for (let f = 0; f < F; f++) {
+    for (let k = 0; k < 3; k++) {
+      const g = nb[f * 3 + k];
       if (g < 0) continue;
-      const dot = N[seed * 3] * N[g * 3] + N[seed * 3 + 1] * N[g * 3 + 1] + N[seed * 3 + 2] * N[g * 3 + 2];
-      if (dot < FLAT && dot > BENT && edgeDir(seed, k, d) > 0) axis = [d[0], d[1], d[2]];
+      const dot = N[f * 3] * N[g * 3] + N[f * 3 + 1] * N[g * 3 + 1] + N[f * 3 + 2] * N[g * 3 + 2];
+      if (!(dot < FLAT && dot > BENT)) continue;
+      const len = edgeDir(f, k, d);
+      if (len > seedLen[f]) { seedLen[f] = len; seedEdge[f] = k; }
     }
-    if (!axis) continue;
+  }
+  const seeds = [];
+  for (let f = 0; f < F; f++) if (seedEdge[f] >= 0) seeds.push(f);
+  seeds.sort((x, y) => seedLen[y] - seedLen[x]);
+  for (const seed of seeds) {
+    if (used[seed]) continue;
+    edgeDir(seed, seedEdge[seed], d);
+    const axis = [d[0], d[1], d[2]];
     // grow
     /** @type {number[]} */
     const region = [seed];
@@ -119,11 +132,61 @@ export function findHoles(positions, indices, opts = {}) {
     for (const f of region) used[f] = 1;
     if (bentEdges < 3 || region.length < 4) continue;
     const hole = fitCylinder(positions, indices, N, region, axis);
-    if (!hole || hole.radius < minR || hole.radius > maxR || hole.coverage < minCov) continue;
+    if (!hole || hole.radius < minR || hole.radius > maxR) continue;
     if (hole.length < minLen || hole.fitError > Math.max(0.02, hole.radius * 0.01)) continue;
+    if (hole.coverage < minCov) {
+      // Part of a circle. A cut can leave a hole's wall in two pieces that
+      // don't join across one seam; keep the piece to join it with its other half.
+      partials.push({ hole, faces: region, axis });
+      continue;
+    }
     out.push(hole);
   }
+  out.push(...joinPartials(positions, indices, N, partials, { minR, maxR, minCov, minLen }));
   return mergeCoaxial(out);
+}
+
+/**
+ * Join pieces of one cylinder wall (same axis, same circle, overlapping along
+ * the axis) and keep the joined wall if it now wraps far enough.
+ * @param {Float32Array} positions
+ * @param {Uint32Array} indices
+ * @param {Float32Array} N
+ * @param {{ hole: Hole, faces: number[], axis: number[] }[]} parts
+ * @param {{ minR: number, maxR: number, minCov: number, minLen: number }} lim
+ * @returns {Hole[]}
+ */
+function joinPartials(positions, indices, N, parts, lim) {
+  /** @type {Hole[]} */
+  const out = [];
+  const done = new Uint8Array(parts.length);
+  for (let i = 0; i < parts.length; i++) {
+    if (done[i]) continue;
+    const group = [i];
+    for (let j = i + 1; j < parts.length; j++) {
+      if (done[j]) continue;
+      const a = parts[i].hole, b = parts[j].hole;
+      if (a.kind !== b.kind) continue;
+      const ax = a.axis;
+      if (Math.abs(ax[0] * b.axis[0] + ax[1] * b.axis[1] + ax[2] * b.axis[2]) < 0.999) continue;
+      // a half circle fits less tightly than a whole one, so allow a little more
+      if (Math.abs(a.radius - b.radius) > Math.max(0.08, a.radius * 0.08)) continue;
+      const dx = b.center[0] - a.center[0], dy = b.center[1] - a.center[1], dz = b.center[2] - a.center[2];
+      const along = dx * ax[0] + dy * ax[1] + dz * ax[2];
+      const off = Math.hypot(dx - along * ax[0], dy - along * ax[1], dz - along * ax[2]);
+      if (off > Math.max(0.15, a.radius * 0.15)) continue;
+      if (Math.abs(along) > (a.length + b.length) / 2 - 0.2) continue;
+      group.push(j);
+    }
+    if (group.length < 2) continue;
+    const faces = group.flatMap((k) => parts[k].faces);
+    const hole = fitCylinder(positions, indices, N, faces, parts[i].axis);
+    if (!hole || hole.radius < lim.minR || hole.radius > lim.maxR || hole.coverage < lim.minCov) continue;
+    if (hole.length < lim.minLen || hole.fitError > Math.max(0.02, hole.radius * 0.01)) continue;
+    for (const k of group) done[k] = 1;
+    out.push(hole);
+  }
+  return out;
 }
 
 /**

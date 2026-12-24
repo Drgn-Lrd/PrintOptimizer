@@ -10,6 +10,8 @@ import { loadProfile, saveProfile, PRINTERS, MATERIALS } from './profile.js';
 import { makeSampleWithHoles } from './sample.js';
 import { overhangColors, paintColors, plainColors, markFaces } from './colors.js';
 import { findAllHoles, holesInPart, upOf, tiltOf, holeStatus, matchingHoles, applyHoleFixes, sizeOptions, PURPOSES, SHAPE_INFO, leadInSize, findAllCounterbores, bridgeCounterbores, bottomEdges, chamferBottoms } from './hole-work.js';
+import { loadGaps, saveGaps, isTuned, FIT_FOR_PURPOSE, guessPin, findAllPins, jointsOn, widenHoles, chamferPins, freePins, closeParts, testPrint3mf, FITS, fitLabel, holeDiameterFor, gapLabel, gapsFromTest } from './fit-work.js';
+import { calibrationHoleGaps, RING_GAPS } from '../vendor/mesh-kit/src/fits.js';
 import { analyzeOverhangs } from '../vendor/mesh-kit/src/overhang.js';
 import { suggestOrientations } from '../vendor/mesh-kit/src/orientation.js';
 import { buildVertexFaces, buildNeighbors } from '../vendor/mesh-kit/src/mesh-topology.js';
@@ -30,7 +32,7 @@ import { weldSoup } from '../vendor/mesh-kit/src/threemf-package.js';
 /** @typedef {import('./hole-work.js').FoundHole} FoundHole */
 /** @typedef {import('./hole-work.js').FixShape} FixShape */
 
-export const VERSION = '0.4.0';
+export const VERSION = '0.5.0';
 
 /**
  * @typedef {object} PlateView
@@ -62,7 +64,9 @@ const state = {
   /** @type {Set<string>} holes the user chose to leave round */
   leftRound: new Set(),
   /** what the hole card is set to */
-  choice: { purpose: 'hinge', size: 'keep', custom: 0, shape: /** @type {FixShape | 'upright' | 'leave'} */ ('flatTop'), leadIn: true, leadSize: 0 },
+  choice: { purpose: 'hinge', size: 'keep', custom: 0, shape: /** @type {FixShape | 'upright' | 'leave'} */ ('flatTop'), leadIn: true, leadSize: 0, pin: 0, fit: /** @type {import('./fit-work.js').FitKind} */ ('turn') },
+  /** @type {{ key: string, list: { a: number, b: number, gap: number }[] } | null} result of the last gap check */
+  gapCheck: null,
   /** @type {{ key: string, list: { part: number, zmin: number, round: number, growth: number, isRound: boolean, area: number }[] } | null} */
   bottom: null,
   /** @type {Map<number, Int32Array>} per edited part: triangle -> triangle in the file as opened */
@@ -364,6 +368,7 @@ function refresh() {
   renderSupports();
   renderStrength();
   renderEdges();
+  renderFits();
   renderViewButtons();
   for (const el of document.querySelectorAll('[data-needs-model]')) /** @type {HTMLButtonElement} */ (el).disabled = state.busy;
 }
@@ -627,7 +632,9 @@ function renderHoleCard() {
     const why = st === 'fine'
       ? `It points within ${state.profile.overhang}\u00b0 of upright, so it prints round as the part sits now. Nothing to fix.`
       : 'This hole already has a teardrop, flat top or diamond shape, so it prints without support. Check that its point faces up.';
+    const fitForm = st === 'fine' && canEdit(f) ? pinFitFields(f, true) : '';
     card.innerHTML = `${head}<p class="why">${why}</p>
+      ${fitForm}
       ${canEdit(f) ? `<label class="inline-field">Lead-in chamfer ${leadPick}</label>
       <p class="mk-muted small">A small 45\u00b0 chamfer on each open end, so a pin, bolt or filament finds the hole and slides in.</p>
       <div class="btn-row"><button class="mk-btn" data-hole-act="lead">Add lead-in chamfer</button></div>` : ''}`;
@@ -670,6 +677,7 @@ function renderHoleCard() {
       </label>
       ${c.size === 'custom' ? `<label>Diameter (mm) <input class="mk-input" type="number" step="0.05" min="${d.toFixed(2)}" value="${(c.custom || d).toFixed(2)}" data-hole-field="custom"></label>` : ''}
       </div>
+      ${c.size === 'fit' ? pinFitFields(f, false) : ''}
       <p class="mk-muted small">Cutting can only make a hole bigger. To make one smaller, change it in your design tool.</p>
       <label class="inline-field"><input type="checkbox" data-hole-field="leadIn" ${c.leadIn ? 'checked' : ''}> Lead-in chamfer on the open ends ${leadPick}</label>`
         : ''
@@ -686,6 +694,54 @@ function renderHoleCard() {
       }
     </div>
     ${cutting && matches.length > 1 ? `<p class="mk-muted small">\u201cLike it\u201d means round sideways holes on this plate within 0.15 mm of this size.</p>` : ''}`;
+}
+
+/** The gap table for the filament set in the printer panel. */
+function gaps() {
+  return loadGaps(state.profile.material);
+}
+
+/** Hole diameter the card's pin and fit ask for. */
+function fitDiameter(/** @type {FoundHole} */ f) {
+  const c = state.choice;
+  const g = gaps()[c.fit];
+  if (!c.pin) c.pin = guessPin(f.hole.radius * 2, g);
+  return holeDiameterFor(c.pin, g);
+}
+
+/**
+ * Pin size and fit fields for the hole card.
+ * @param {FoundHole} f
+ * @param {boolean} withButton add a button that resizes the hole now (upright holes)
+ */
+function pinFitFields(f, withButton) {
+  const c = state.choice;
+  const d = f.hole.radius * 2;
+  const want = fitDiameter(f);
+  const mat = state.profile.material;
+  const g = gaps();
+  const noun = fitLabel(mat, c.fit).toLowerCase().replace(/^(snug|sliding|turning)$/, '$1 fit');
+  const note = want > d + 0.01
+    ? `The hole becomes \u00d8${want.toFixed(2)} mm: a ${fmt(c.pin)} mm pin plus the ${fmt(g[c.fit])} mm gap for a ${noun} in ${mat}.`
+    : `This hole is already \u00d8${d.toFixed(2)} mm, ${want < d - 0.01 ? 'looser than' : 'right at'} a ${noun} for a ${fmt(c.pin)} mm pin (\u00d8${want.toFixed(2)} mm). Cutting can only make holes bigger, so it stays as it is.`;
+  return `<div class="form fit-fields">
+      <label>Pin or rod diameter (mm) <input class="mk-input" type="number" step="0.05" min="0.3" value="${c.pin}" data-hole-field="pin"></label>
+      <label>Fit
+        <select class="mk-input" data-hole-field="fit">${FITS.map((x) => `<option value="${x.id}" ${x.id === c.fit ? 'selected' : ''}>${esc(fitLabel(mat, x.id))} (${g[x.id] >= 0 ? '+' : ''}${fmt(g[x.id])} mm)</option>`).join('')}</select>
+      </label>
+    </div>
+    <p class="mk-muted small">${esc(note)} 1.75 mm filament makes a good hinge pin.</p>
+    ${withButton && want > d + 0.01 ? `<div class="btn-row"><button class="mk-btn" data-hole-act="fit">Make it \u00d8${want.toFixed(2)} mm</button></div>` : ''}`;
+}
+
+/** Open an upright hole to the size the pin and fit ask for. */
+function fitUprightHole() {
+  const f = selectedHole();
+  const pl = state.placement;
+  if (!f || !pl) return;
+  const d = fitDiameter(f);
+  if (d <= f.hole.radius * 2 + 0.01) return;
+  runEdit('resize a hole for a pin', 'Resizing the hole', () => widenHoles(/** @type {ModelData} */ (state.model), [{ found: f, radius: d / 2 }], pl.mats, state.profile.overhang, state.origins), `The hole is now \u00d8${d.toFixed(2)} mm. Undo takes it back.`);
 }
 
 /**
@@ -709,6 +765,8 @@ function selectHole(id) {
     state.choice.size = 'keep';
     state.choice.custom = 0;
     state.choice.leadSize = leadInSize(f.hole.radius);
+    state.choice.pin = 0;
+    state.choice.fit = FIT_FOR_PURPOSE[state.choice.purpose] ?? 'slide';
   }
   state.object = f.object;
   renderHoles();
@@ -720,7 +778,7 @@ function chosenRadius(/** @type {FoundHole} */ f) {
   const c = state.choice;
   const d = f.hole.radius * 2;
   const opt = sizeOptions(c.purpose, d).find((o) => o.value === c.size);
-  let want = c.size === 'custom' ? c.custom || d : opt?.d ?? d;
+  let want = c.size === 'custom' ? c.custom || d : c.size === 'fit' ? fitDiameter(f) : opt?.d ?? d;
   if (want < d) want = d;
   return want / 2;
 }
@@ -888,6 +946,164 @@ function renderEdges() {
       ? `${name} already has a bottom chamfer about ${fmt(chamfer)} mm tall, which prints cleanly.`
       : `${name} has a sharp bottom edge. A small chamfer hides elephant foot, the first layer squashed wider than the part.`;
     roundBtn.hidden = true;
+  }
+}
+
+// ---------- fits and gaps ----------
+
+/** Pins and holes on the plate on show, and the pins sitting in holes. */
+function plateFits() {
+  const m = /** @type {ModelData} */ (state.model);
+  const pl = /** @type {Placement} */ (state.placement);
+  const onPlate = (/** @type {FoundHole} */ f) => state.plateOf[f.object] === state.plate;
+  const pins = findAllPins(m).filter(onPlate);
+  const holes = state.holes.filter(onPlate);
+  const joints = jointsOn(pins, holes, pl.mats);
+  return { pins, joints };
+}
+
+function renderFits() {
+  const mat = state.profile.material;
+  const g = gaps();
+  $('gap-intro').textContent = `How much bigger a hole is than the pin that goes in it, in ${mat}. ${isTuned(mat) ? 'Tuned from your test print.' : 'Starting values; the test print tunes them to your printer.'}`;
+  const rows = /** @type {[keyof typeof g, string, string][]} */ ([
+    ...FITS.map((f) => /** @type {[any, string, string]} */ ([f.id, fitLabel(mat, f.id), mat === 'TPU' && f.id === 'press' ? 'The hole is smaller and the TPU stretches over the pin.' : f.detail])),
+    ['fuse', 'Printed together', 'Smallest gap between parts printed side by side that still come apart.'],
+  ]);
+  $('gap-rows').innerHTML = rows
+    .map(([k, label, detail]) => `<tr><th scope="row"><span>${esc(label)}</span><span class="g-detail">${esc(detail)}</span></th>
+      <td><input class="mk-input" type="number" step="0.05" value="${g[k]}" data-gap="${k}" aria-label="${esc(label)} gap in mm"> mm</td></tr>`)
+    .join('');
+  renderCalForm();
+  const m = state.model;
+  const pl = state.placement;
+  if (!m || !pl) return;
+  const { pins, joints } = plateFits();
+  const jointPins = new Set(joints.map((j) => j.pin.id));
+  $('joint-summary').textContent = joints.length
+    ? `${joints.length} pin${joints.length === 1 ? ' sits' : 's sit'} inside a hole, so ${joints.length === 1 ? 'it prints' : 'they print'} in place. Each needs at least ${fmt(g.fuse)} mm all round in ${mat} to break free.`
+    : pins.length
+      ? 'No pins sit inside holes on this plate.'
+      : 'No round pins on this plate.';
+  $('joint-list').innerHTML = joints
+    .map((j, i) => {
+      const fuses = j.radial < g.fuse - 0.005;
+      const want = j.pin.hole.radius * 2 + 2 * g.fuse;
+      const edit = partEditable(j.hole.part);
+      return `<li class="hole-row"><span class="h-main"><span>\u00d8${(j.pin.hole.radius * 2).toFixed(2)} mm pin in a \u00d8${(j.hole.hole.radius * 2).toFixed(2)} mm hole</span>
+        <span class="h-sub">${fmt(j.radial)} mm all round${j.pin.part === j.hole.part ? '' : ` \u00b7 ${esc(m.parts[j.pin.part].name)} in ${esc(m.parts[j.hole.part].name)}`}</span></span>
+        ${fuses
+          ? edit ? `<button class="mk-btn" data-joint="${i}" title="Open the hole to \u00d8${want.toFixed(2)} mm">Widen to \u00d8${want.toFixed(2)}</button>` : '<span class="mk-chip warn">May fuse</span>'
+          : '<span class="mk-chip ok">Has room</span>'}</li>`;
+    })
+    .join('');
+  const free = freePins(m, pins.filter((p) => !jointPins.has(p.id) && partEditable(p.part)));
+  const sideways = free.filter((p) => tiltOf(p.hole, upOf(pl.mats[p.object])) > 60).length;
+  $('pin-summary').hidden = !free.length;
+  $('pin-row').hidden = !free.length;
+  $('pin-summary').textContent = free.length
+    ? `${free.length} pin${free.length === 1 ? ' has' : 's have'} a free tip. A small chamfer helps a pin find its hole.${sideways ? ` ${sideways} of them lie on their side, so their layers run across the pin and it snaps easily; standing them up makes them stronger.` : ''}`
+    : '';
+  const key = gapKey();
+  const out = $('gap-result');
+  if (state.gapCheck?.key === key) {
+    const list = state.gapCheck.list;
+    out.hidden = false;
+    out.textContent = list.length
+      ? `${list.length} pair${list.length === 1 ? '' : 's'} of parts come closer than ${fmt(g.fuse)} mm without touching, so they may fuse while printing: ${list.slice(0, 6).map((x) => `${m.parts[x.a].name} and ${m.parts[x.b].name} (${fmt(x.gap)} mm)`).join('; ')}${list.length > 6 ? '; and more' : ''}.`
+      : `No parts on this plate come closer than ${fmt(g.fuse)} mm without touching.`;
+  } else {
+    out.hidden = true;
+  }
+}
+
+function gapKey() {
+  const pl = /** @type {Placement} */ (state.placement);
+  return `${state.modelRev}|${state.plate}|${gaps().fuse}|${pl.mats.map((m) => m.map((x) => x.toFixed(4)).join(',')).join(';')}`;
+}
+
+/** Fields for what the user saw on the test print. */
+function renderCalForm() {
+  const mat = state.profile.material;
+  const hg = calibrationHoleGaps(mat);
+  const opts = (/** @type {number[]} */ list, /** @type {number} */ now) => `<option value="-1">Not sure</option>${list.map((x, i) => `<option value="${i}" ${Math.abs(x - now) < 1e-6 ? 'selected' : ''}>${gapLabel(x)}</option>`).join('')}`;
+  const g = gaps();
+  const asks = /** @type {[string, string, number[], number][]} */ ([
+    ['press', mat === 'TPU' ? 'Smallest hole the pin stretches into' : 'Tightest hole you can press the pin into', hg, g.press],
+    ['snug', 'First hole it goes into by hand and stays put', hg, g.snug],
+    ['slide', 'First hole it slides in and out of freely', hg, g.slide],
+    ['turn', 'First hole it spins freely in', hg, g.turn],
+    ['fuse', 'Ring with the smallest number whose disc broke free and turns', RING_GAPS, g.fuse],
+  ]);
+  $('cal-form').innerHTML = `<p class="mk-muted small">Numbers are the gap in hundredths of a millimeter, marked on the ${mat} print beside each hole and ring.</p>` +
+    asks.map(([k, label, list, now]) => `<label>${esc(label)} <select class="mk-input" data-cal="${k}">${opts(list, now)}</select></label>`).join('');
+}
+
+function saveCal() {
+  const mat = state.profile.material;
+  /** @type {Record<string, number>} */
+  const picks = {};
+  for (const el of document.querySelectorAll('[data-cal]')) picks[/** @type {HTMLElement} */ (el).dataset.cal ?? ''] = Number(/** @type {HTMLSelectElement} */ (el).value);
+  const next = gapsFromTest(gaps(), calibrationHoleGaps(mat), RING_GAPS, /** @type {any} */ (picks));
+  saveGaps(mat, next);
+  state.gapCheck = null;
+  renderFits();
+  renderHoleCard();
+  toast(`Gap table for ${mat} updated from your test print.`, 'ok');
+}
+
+async function makeTestPrint() {
+  if (state.busy) return;
+  const mat = state.profile.material;
+  setBusy(true, 'Building the fit test print');
+  try {
+    const res = await testPrint3mf(mat);
+    const saved = await saveBlob(res.blob, `printoptimizer-fit-test-${mat}.3mf`);
+    toast(saved.ok ? `${saved.message}. Print it in ${mat}, then open \u201cEnter what you found\u201d.` : saved.message, saved.ok ? 'ok' : 'warn');
+    /** @type {HTMLDetailsElement} */ ($('cal-read')).open = true;
+  } catch (e) {
+    toast(`The test print couldn't be built: ${e instanceof Error ? e.message : e}`, 'warn');
+  } finally {
+    setBusy(false);
+  }
+}
+
+/** @param {number} i joint on the plate */
+function widenJoint(i) {
+  const pl = state.placement;
+  if (!state.model || !pl) return;
+  const j = plateFits().joints[i];
+  if (!j) return;
+  const d = j.pin.hole.radius * 2 + 2 * gaps().fuse;
+  runEdit('widen a hole around a pin', 'Widening the hole', () => widenHoles(/** @type {ModelData} */ (state.model), [{ found: j.hole, radius: d / 2, keep: j.pin.hole.radius + 0.02 }], pl.mats, state.profile.overhang, state.origins), `The hole is now \u00d8${d.toFixed(2)} mm, leaving ${fmt(gaps().fuse)} mm all round. Undo takes it back.`);
+}
+
+function chamferPinTips() {
+  const m = state.model;
+  const pl = state.placement;
+  if (!m || !pl) return;
+  const { pins, joints } = plateFits();
+  const jointPins = new Set(joints.map((j) => j.pin.id));
+  const free = freePins(m, pins.filter((p) => !jointPins.has(p.id) && partEditable(p.part)));
+  if (!free.length) return;
+  const size = Number(/** @type {HTMLSelectElement} */ ($('pin-size')).value) || 0.4;
+  runEdit('chamfer pin tips', `Chamfering ${free.length} pin tip${free.length === 1 ? '' : 's'}`, () => chamferPins(m, free, size, state.origins), `Chamfered ${free.length} pin tip${free.length === 1 ? '' : 's'} by ${fmt(size)} mm. Undo takes it back.`);
+}
+
+async function checkGaps() {
+  const m = state.model;
+  const pl = state.placement;
+  if (!m || !pl || state.busy) return;
+  const key = gapKey();
+  setBusy(true, 'Measuring the gaps between parts');
+  try {
+    const list = await closeParts(m, state.plates[state.plate].objects, pl.mats, gaps().fuse);
+    state.gapCheck = { key, list };
+    renderFits();
+  } catch (e) {
+    toast(`The gaps couldn't be measured: ${e instanceof Error ? e.message : e}`, 'warn');
+  } finally {
+    setBusy(false);
   }
 }
 
@@ -1400,6 +1616,7 @@ function readProfile() {
   saveProfile(p);
   viewer.setBed(p.bedX, p.bedY, p.bedZ);
   renderProfile();
+  renderFits();
   state.suggestions = [];
   refresh();
 }
@@ -1571,7 +1788,10 @@ $('hole-card').addEventListener('change', (e) => {
     c.shape = (PURPOSES.find((p) => p.id === t.value) ?? PURPOSES[0]).shape;
     c.size = 'keep';
     c.leadIn = !['wire', 'looks'].includes(t.value);
+    c.fit = FIT_FOR_PURPOSE[t.value] ?? c.fit;
   } else if (t.dataset.holeField === 'size') c.size = t.value;
+  else if (t.dataset.holeField === 'pin') c.pin = Math.max(0.3, Number(t.value) || 0);
+  else if (t.dataset.holeField === 'fit') c.fit = /** @type {any} */ (t.value);
   else if (t.dataset.holeField === 'custom') c.custom = Number(t.value) || 0;
   else if (t.dataset.holeField === 'leadIn') c.leadIn = t.checked;
   else if (t.dataset.holeField === 'leadSize') c.leadSize = Number(t.value) || 0.4;
@@ -1587,6 +1807,7 @@ $('hole-card').addEventListener('click', (e) => {
   else if (act === 'lead') addLeadIn();
   else if (act === 'upright') turnHoleUpright();
   else if (act === 'leave') leaveHoleRound();
+  else if (act === 'fit') fitUprightHole();
 });
 $('btn-undo').addEventListener('click', undoLast);
 $('btn-redo').addEventListener('click', redoLast);
@@ -1611,6 +1832,33 @@ $('cb-list').addEventListener('click', (e) => {
 $('btn-cb-all').addEventListener('click', () => bridgeCounterbore('all'));
 $('btn-bottom-round').addEventListener('click', () => chamferBottom('round'));
 $('btn-foot').addEventListener('click', () => chamferBottom('foot'));
+$('gap-rows').addEventListener('change', (e) => {
+  const t = /** @type {HTMLInputElement} */ (e.target);
+  const k = t.dataset.gap;
+  const v = Number(t.value);
+  if (!k || !Number.isFinite(v)) return;
+  const g = /** @type {any} */ (gaps());
+  g[k] = Math.round(v * 1000) / 1000;
+  saveGaps(state.profile.material, g);
+  state.gapCheck = null;
+  renderFits();
+  renderHoleCard();
+});
+$('btn-gaps-reset').addEventListener('click', () => {
+  saveGaps(state.profile.material, null);
+  state.gapCheck = null;
+  renderFits();
+  renderHoleCard();
+  toast(`Gap table for ${state.profile.material} is back to the starting values.`, 'ok');
+});
+$('btn-cal-make').addEventListener('click', makeTestPrint);
+$('btn-cal-save').addEventListener('click', saveCal);
+$('joint-list').addEventListener('click', (e) => {
+  const b = /** @type {HTMLElement} */ (e.target).closest('[data-joint]');
+  if (b && !state.busy) widenJoint(Number(/** @type {HTMLElement} */ (b).dataset.joint));
+});
+$('btn-pins').addEventListener('click', chamferPinTips);
+$('btn-gap-check').addEventListener('click', checkGaps);
 /** @type {any} */ (viewer).onRotate = (/** @type {number} */ i, /** @type {number[]} */ rot) => {
   if (!state.placement) return;
   pushUndo('turn by dragging the rings');
@@ -1661,6 +1909,7 @@ document.addEventListener('keydown', (e) => {
 
 $('version').textContent = `v${VERSION}`;
 renderProfile();
+renderFits();
 viewer.setBed(state.profile.bedX, state.profile.bedY, state.profile.bedZ);
 viewer.frameBed();
 applyTheme();
