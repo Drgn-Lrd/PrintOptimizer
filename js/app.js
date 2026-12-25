@@ -12,6 +12,7 @@ import { overhangColors, paintColors, plainColors, markFaces } from './colors.js
 import { findAllHoles, holesInPart, upOf, tiltOf, holeStatus, matchingHoles, applyHoleFixes, sizeOptions, PURPOSES, SHAPE_INFO, leadInSize, findAllCounterbores, bridgeCounterbores, bottomEdges, chamferBottoms } from './hole-work.js';
 import { loadGaps, saveGaps, isTuned, FIT_FOR_PURPOSE, guessPin, findAllPins, jointsOn, widenHoles, chamferPins, freePins, closeParts, testPrint3mf, FITS, fitLabel, holeDiameterFor, gapLabel, gapsFromTest } from './fit-work.js';
 import { calibrationHoleGaps, RING_GAPS } from '../vendor/mesh-kit/src/fits.js';
+import { jointsOnPlate, jointForHole, choicesFor, hardwareCount, hardware3mf, recommendHardware, boltLength, CHOICES, METRIC, CLEARANCE as BOLT_CLEARANCE } from './hardware-work.js';
 import { analyzeOverhangs } from '../vendor/mesh-kit/src/overhang.js';
 import { suggestOrientations } from '../vendor/mesh-kit/src/orientation.js';
 import { buildVertexFaces, buildNeighbors } from '../vendor/mesh-kit/src/mesh-topology.js';
@@ -32,7 +33,7 @@ import { weldSoup } from '../vendor/mesh-kit/src/threemf-package.js';
 /** @typedef {import('./hole-work.js').FoundHole} FoundHole */
 /** @typedef {import('./hole-work.js').FixShape} FixShape */
 
-export const VERSION = '0.5.0';
+export const VERSION = '0.6.0';
 
 /**
  * @typedef {object} PlateView
@@ -67,6 +68,10 @@ const state = {
   choice: { purpose: 'hinge', size: 'keep', custom: 0, shape: /** @type {FixShape | 'upright' | 'leave'} */ ('flatTop'), leadIn: true, leadSize: 0, pin: 0, fit: /** @type {import('./fit-work.js').FitKind} */ ('turn') },
   /** @type {{ key: string, list: { a: number, b: number, gap: number }[] } | null} result of the last gap check */
   gapCheck: null,
+  /** @type {Map<string, { apart: 'never' | 'sometimes' | 'often', load: 'light' | 'weight' | 'heavy', choice: import('./hardware-work.js').HardwareChoice | null }>} answers for each bolt joint */
+  hw: new Map(),
+  /** @type {{ id: string, purpose: string }[]} holes the user marked for a bolt or screw */
+  hwHoles: [],
   /** @type {{ key: string, list: { part: number, zmin: number, round: number, growth: number, isRound: boolean, area: number }[] } | null} */
   bottom: null,
   /** @type {Map<number, Int32Array>} per edited part: triangle -> triangle in the file as opened */
@@ -225,6 +230,9 @@ function showModel(model, file) {
   state.loadDir = new Map();
   state.modelRev++;
   state.leftRound = new Set();
+  state.hw = new Map();
+  state.hwHoles = [];
+  state.gapCheck = null;
   state.selHole = null;
   buildPlates();
   buildTopology();
@@ -369,6 +377,7 @@ function refresh() {
   renderStrength();
   renderEdges();
   renderFits();
+  renderHardware();
   renderViewButtons();
   for (const el of document.querySelectorAll('[data-needs-model]')) /** @type {HTMLButtonElement} */ (el).disabled = state.busy;
 }
@@ -632,7 +641,7 @@ function renderHoleCard() {
     const why = st === 'fine'
       ? `It points within ${state.profile.overhang}\u00b0 of upright, so it prints round as the part sits now. Nothing to fix.`
       : 'This hole already has a teardrop, flat top or diamond shape, so it prints without support. Check that its point faces up.';
-    const fitForm = st === 'fine' && canEdit(f) ? pinFitFields(f, true) : '';
+    const fitForm = st === 'fine' && canEdit(f) ? pinFitFields(f, true) + hwMarkButton(f) : '';
     card.innerHTML = `${head}<p class="why">${why}</p>
       ${fitForm}
       ${canEdit(f) ? `<label class="inline-field">Lead-in chamfer ${leadPick}</label>
@@ -693,7 +702,16 @@ function renderHoleCard() {
             : '<button class="mk-btn" data-hole-act="leave">Leave it round</button>'
       }
     </div>
-    ${cutting && matches.length > 1 ? `<p class="mk-muted small">\u201cLike it\u201d means round sideways holes on this plate within 0.15 mm of this size.</p>` : ''}`;
+    ${cutting && matches.length > 1 ? `<p class="mk-muted small">\u201cLike it\u201d means round sideways holes on this plate within 0.15 mm of this size.</p>` : ''}
+    ${purpose.id === 'bolt' || purpose.id === 'thread' ? hwMarkButton(f) : ''}`;
+}
+
+/** A button that adds a hole to Replace the hardware, if it's a bolt or screw size. */
+function hwMarkButton(/** @type {FoundHole} */ f) {
+  const j = jointForHole(f, state.choice.purpose === 'thread' ? 'thread' : 'bolt');
+  if (!j) return '';
+  const on = state.hwHoles.some((h) => h.id === f.id);
+  return `<div class="btn-row"><button class="mk-btn" data-hole-act="hw" ${on ? 'disabled' : ''}>${on ? `Listed under Replace the hardware (${j.size})` : `Print the ${j.size} hardware for this hole`}</button></div>`;
 }
 
 /** The gap table for the filament set in the printer panel. */
@@ -969,6 +987,7 @@ function renderFits() {
   const rows = /** @type {[keyof typeof g, string, string][]} */ ([
     ...FITS.map((f) => /** @type {[any, string, string]} */ ([f.id, fitLabel(mat, f.id), mat === 'TPU' && f.id === 'press' ? 'The hole is smaller and the TPU stretches over the pin.' : f.detail])),
     ['fuse', 'Printed together', 'Smallest gap between parts printed side by side that still come apart.'],
+    ...(mat === 'TPU' ? [] : [/** @type {[any, string, string]} */ (['thread', 'Printed threads', 'Between a printed bolt and its nut, shared between them.'])]),
   ]);
   $('gap-rows').innerHTML = rows
     .map(([k, label, detail]) => `<tr><th scope="row"><span>${esc(label)}</span><span class="g-detail">${esc(detail)}</span></th>
@@ -1035,8 +1054,13 @@ function renderCalForm() {
     ['turn', 'First hole it spins freely in', hg, g.turn],
     ['fuse', 'Ring with the smallest number whose disc broke free and turns', RING_GAPS, g.fuse],
   ]);
+  const threadAsk = mat === 'TPU' ? '' : `<label>The test nuts on their bolts <select class="mk-input" data-cal="thread">
+      <option value="0">Turned on by hand, or not tried</option>
+      <option value="1">Too tight, or wouldn't go on</option>
+      <option value="-1">Loose or wobbly</option>
+    </select></label>`;
   $('cal-form').innerHTML = `<p class="mk-muted small">Numbers are the gap in hundredths of a millimeter, marked on the ${mat} print beside each hole and ring.</p>` +
-    asks.map(([k, label, list, now]) => `<label>${esc(label)} <select class="mk-input" data-cal="${k}">${opts(list, now)}</select></label>`).join('');
+    asks.map(([k, label, list, now]) => `<label>${esc(label)} <select class="mk-input" data-cal="${k}">${opts(list, now)}</select></label>`).join('') + threadAsk;
 }
 
 function saveCal() {
@@ -1105,6 +1129,113 @@ async function checkGaps() {
   } finally {
     setBusy(false);
   }
+}
+
+// ---------- replace the hardware ----------
+
+/** Bolt joints on the plate on show, found and marked by hand. */
+function plateJoints() {
+  const onPlate = state.holes.filter((f) => state.plateOf[f.object] === state.plate);
+  const found = jointsOnPlate(onPlate);
+  const inJoint = new Set(found.flatMap((j) => j.holes.map((h) => h.id)));
+  const marked = state.hwHoles
+    .map((h) => ({ f: onPlate.find((f) => f.id === h.id), purpose: h.purpose }))
+    .filter((x) => x.f && !inJoint.has(x.f.id))
+    .map((x) => jointForHole(/** @type {FoundHole} */ (x.f), x.purpose))
+    .filter((j) => !!j);
+  return [...found, .../** @type {import('./hardware-work.js').Joint[]} */ (marked)];
+}
+
+/** The answers for a joint, with the recommended choice filled in. */
+function jointAnswers(/** @type {import('./hardware-work.js').Joint} */ j) {
+  let a = state.hw.get(j.key);
+  if (!a) {
+    a = { apart: 'sometimes', load: 'light', choice: null };
+    state.hw.set(j.key, a);
+  }
+  const rec = recommendHardware({ size: j.size, apart: a.apart, load: a.load, material: state.profile.material });
+  const allowed = choicesFor(j, state.profile.material);
+  const choice = a.choice && allowed.includes(a.choice) ? a.choice : rec.pick;
+  return { a, rec, allowed, choice };
+}
+
+function renderHardware() {
+  const m = state.model;
+  const pl = state.placement;
+  if (!m || !pl) return;
+  const joints = plateJoints();
+  const mat = state.profile.material;
+  $('hw-summary').textContent = joints.length
+    ? `${joints.length} bolt joint${joints.length === 1 ? '' : 's'} on this plate. Pick what each one gets instead of store-bought hardware.`
+    : 'No bolt holes line up through two parts on this plate. To replace a single screw, pick its hole under Holes and say a bolt or screw goes in it.';
+  $('hw-list').innerHTML = joints
+    .map((j, i) => {
+      const { a, rec, allowed, choice } = jointAnswers(j);
+      const where = j.parts >= 2 ? `through ${j.parts} parts` : esc(m.parts[j.holes[0].part].name);
+      const sel = (/** @type {string} */ field, /** @type {[string, string][]} */ opts, /** @type {string} */ now) => `<select class="mk-input" data-hw="${i}" data-hw-field="${field}">${opts.map(([v, l]) => `<option value="${v}" ${v === now ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+      const len = choice === 'bolt' ? ` \u00b7 ${j.size} x ${boltLength(j, j.size)} mm bolt` : choice === 'up' ? ` \u00b7 M5 x ${boltLength(j, 'M5')} mm bolt` : '';
+      return `<li class="hw-row">
+        <div class="hw-head"><strong>${j.size} ${j.kind}</strong> ${where}, ${fmt(j.grip)} mm${len}</div>
+        <div class="hw-q">
+          <label>Comes apart ${sel('apart', [['never', 'Never'], ['sometimes', 'Sometimes'], ['often', 'Often']], a.apart)}</label>
+          <label>Load ${sel('load', [['light', 'Light'], ['weight', 'Holds weight'], ['heavy', 'Knocks, heat or a person']], a.load)}</label>
+        </div>
+        <label class="hw-choice">Use ${sel('choice', allowed.map((c) => /** @type {[string, string]} */ ([c, CHOICES[c] + (c === rec.pick ? ' (suggested)' : '')])), choice)}</label>
+        <p class="mk-muted small">${esc(choice === rec.pick ? rec.why : choiceNote(j, choice, mat))}</p>
+        ${choice === 'up' ? `<div class="btn-row"><button class="mk-btn" data-hw-widen="${i}">Widen the holes to \u00d85.50</button></div>` : ''}
+      </li>`;
+    })
+    .join('');
+  const list = joints.map((j) => ({ joint: j, choice: jointAnswers(j).choice }));
+  const before = hardwareCount(list, false);
+  const after = hardwareCount(list, true);
+  const out = $('hw-count');
+  out.hidden = !joints.length;
+  out.textContent = joints.length
+    ? `Store-bought hardware before: ${before.join(', ')}. After: ${after.length ? after.join(', ') : 'none'}.`
+    : '';
+  const printable = list.filter((x) => x.choice !== 'metal' && x.choice !== 'up');
+  $('btn-hw-save').hidden = !printable.length;
+}
+
+/** Why a choice the user picked over the suggestion is still fine, or what it costs. */
+function choiceNote(/** @type {import('./hardware-work.js').Joint} */ j, /** @type {string} */ c, /** @type {string} */ mat) {
+  if (c === 'bolt') return `A printed ${j.size} bolt and nut, with the ${fmt(gaps().thread)} mm printed-thread gap for ${mat}. Weaker than steel; fine for light loads.`;
+  if (c === 'pin') return 'A snap pin pushes in by hand and squeezes out again. It holds less than a bolt.';
+  if (c === 'rivet') return 'Push it through, then flare the tail with a soldering iron or a hot nail head. It can\u2019t come apart.';
+  if (c === 'up') return `Threads as fine as ${j.size} print poorly. Widening the holes to 5.5 mm lets a printed M5 bolt go through.`;
+  return 'Keeps the store-bought screw or bolt.';
+}
+
+async function saveHardware() {
+  const m = state.model;
+  if (!m || state.busy) return;
+  const list = plateJoints().map((j) => ({ joint: j, choice: jointAnswers(j).choice })).filter((x) => x.choice !== 'metal' && x.choice !== 'up');
+  if (!list.length) return;
+  setBusy(true, 'Building the printed hardware');
+  try {
+    const res = await hardware3mf(list, gaps(), `${baseName()}-hardware`);
+    const saved = await saveBlob(res.blob, `${baseName()}-hardware.3mf`);
+    toast(saved.ok ? `${saved.message}: ${res.pieces.length} piece${res.pieces.length === 1 ? '' : 's'}, ready to slice.` : saved.message, saved.ok ? 'ok' : 'warn');
+  } catch (e) {
+    toast(`The hardware couldn't be built: ${e instanceof Error ? e.message : e}`, 'warn');
+  } finally {
+    setBusy(false);
+  }
+}
+
+/** @param {number} i joint on the plate */
+function widenJoint5(i) {
+  const pl = state.placement;
+  const j = plateJoints()[i];
+  if (!state.model || !pl || !j) return;
+  const editable = j.holes.filter((f) => partEditable(f.part));
+  if (editable.length < j.holes.length) {
+    toast('One of these parts shares its mesh with another part in the 3MF, so its hole can\u2019t be widened here yet.', 'warn');
+    return;
+  }
+  const r = BOLT_CLEARANCE.M5 / 2;
+  runEdit('widen bolt holes to M5', 'Widening the holes', () => widenHoles(/** @type {ModelData} */ (state.model), editable.map((f) => ({ found: f, radius: Math.max(r, f.hole.radius) })), pl.mats, state.profile.overhang, state.origins), `The holes are now \u00d8${(2 * r).toFixed(2)} mm, ready for a printed M5 bolt. Undo takes it back.`);
 }
 
 /**
@@ -1808,6 +1939,13 @@ $('hole-card').addEventListener('click', (e) => {
   else if (act === 'upright') turnHoleUpright();
   else if (act === 'leave') leaveHoleRound();
   else if (act === 'fit') fitUprightHole();
+  else if (act === 'hw') {
+    const f = selectedHole();
+    if (f && !state.hwHoles.some((h) => h.id === f.id)) state.hwHoles.push({ id: f.id, purpose: state.choice.purpose === 'thread' ? 'thread' : 'bolt' });
+    renderHoleCard();
+    renderHardware();
+    toast('Added to Replace the hardware, below.', 'ok');
+  }
 });
 $('btn-undo').addEventListener('click', undoLast);
 $('btn-redo').addEventListener('click', redoLast);
@@ -1858,6 +1996,25 @@ $('joint-list').addEventListener('click', (e) => {
   if (b && !state.busy) widenJoint(Number(/** @type {HTMLElement} */ (b).dataset.joint));
 });
 $('btn-pins').addEventListener('click', chamferPinTips);
+$('hw-list').addEventListener('change', (e) => {
+  const t = /** @type {HTMLSelectElement} */ (e.target);
+  const i = Number(t.dataset.hw);
+  const field = t.dataset.hwField;
+  const j = plateJoints()[i];
+  if (!j || !field) return;
+  const { a } = jointAnswers(j);
+  if (field === 'choice') a.choice = /** @type {any} */ (t.value);
+  else {
+    /** @type {any} */ (a)[field] = t.value;
+    a.choice = null; // follow the new suggestion
+  }
+  renderHardware();
+});
+$('hw-list').addEventListener('click', (e) => {
+  const b = /** @type {HTMLElement} */ (e.target).closest('[data-hw-widen]');
+  if (b && !state.busy) widenJoint5(Number(/** @type {HTMLElement} */ (b).dataset.hwWiden));
+});
+$('btn-hw-save').addEventListener('click', saveHardware);
 $('btn-gap-check').addEventListener('click', checkGaps);
 /** @type {any} */ (viewer).onRotate = (/** @type {number} */ i, /** @type {number[]} */ rot) => {
   if (!state.placement) return;

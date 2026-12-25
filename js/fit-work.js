@@ -105,7 +105,7 @@ export function findAllPins(m) {
  * @param {FoundHole} f
  * @param {number[][]} mats
  */
-function placed(f, mats) {
+export function placed(f, mats) {
   const m = mats[f.object];
   const at = (/** @type {number[]} */ p) => { const out = [0, 0, 0]; apply12(m, p[0], p[1], p[2], out); return out; };
   const c = at(f.hole.center);
@@ -263,15 +263,14 @@ export async function closeParts(m, objects, mats, fuse) {
 }
 
 /**
- * The fit test print as a 3MF, one object per piece.
- * @param {string} material
- * @returns {Promise<{ blob: Blob, holeGaps: number[], ringGaps: number[], pinDiameter: number }>}
+ * Separate solids as a 3MF, one object each, centered on a 270 mm bed.
+ * @param {{ name: string, positions: Float32Array, indices: Uint32Array }[]} list
+ * @param {string} name
+ * @returns {Promise<Blob>}
  */
-export async function testPrint3mf(material) {
-  const wasm = await loadManifold();
-  const plate = calibrationPlate(wasm, { material });
+export async function objectsTo3mf(list, name) {
   let V = 0, F = 0;
-  for (const o of plate.objects) { V += o.positions.length / 3; F += o.indices.length / 3; }
+  for (const o of list) { V += o.positions.length / 3; F += o.indices.length / 3; }
   const positions = new Float32Array(V * 3);
   const indices = new Uint32Array(F * 3);
   /** @type {ModelData['parts']} */
@@ -279,7 +278,7 @@ export async function testPrint3mf(material) {
   /** @type {ModelData['objects']} */
   const objects = [];
   let v = 0, f = 0;
-  plate.objects.forEach((o, i) => {
+  list.forEach((o, i) => {
     positions.set(o.positions, v * 3);
     for (let k = 0; k < o.indices.length; k++) indices[f * 3 + k] = o.indices[k] + v;
     parts.push({ name: o.name, objectIndex: i, firstFace: f, faceCount: o.indices.length / 3, firstVertex: v, vertexCount: o.positions.length / 3, extruder: 1 });
@@ -287,7 +286,6 @@ export async function testPrint3mf(material) {
     v += o.positions.length / 3;
     f += o.indices.length / 3;
   });
-  // sit it in the middle of a 270 mm bed
   const lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
   for (let k = 0; k < positions.length; k += 3) for (let a = 0; a < 2; a++) {
     if (positions[k + a] < lo[a]) lo[a] = positions[k + a];
@@ -297,9 +295,21 @@ export async function testPrint3mf(material) {
   for (let k = 0; k < positions.length; k += 3) { positions[k] += sx; positions[k + 1] += sy; }
   /** @type {ModelData} */
   const model = /** @type {any} */ ({
-    name: `fit-test-${material}`, format: '3mf', positions, indices, faceState: new Uint8Array(F), subdiv: new Map(),
+    name, format: '3mf', positions, indices, faceState: new Uint8Array(F), subdiv: new Map(),
     parts, objects, filamentColors: [], warnings: [], stats: {},
   });
   const res = await write3mf(model, { appName: 'PrintOptimizer' });
-  return { blob: res.blob, holeGaps: plate.holeGaps, ringGaps: plate.ringGaps, pinDiameter: plate.pinDiameter };
+  return res.blob;
+}
+
+/**
+ * The fit test print as a 3MF, one object per piece.
+ * @param {string} material
+ * @returns {Promise<{ blob: Blob, holeGaps: number[], ringGaps: number[], pinDiameter: number }>}
+ */
+export async function testPrint3mf(material) {
+  const wasm = await loadManifold();
+  const plate = calibrationPlate(wasm, { material, threadClearance: loadGaps(material).thread });
+  const blob = await objectsTo3mf(plate.objects, `fit-test-${material}`);
+  return { blob, holeGaps: plate.holeGaps, ringGaps: plate.ringGaps, pinDiameter: plate.pinDiameter };
 }

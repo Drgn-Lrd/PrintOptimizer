@@ -19,6 +19,7 @@ import { buildFinsFor, strengthVerdict, strongestPose } from '../js/fin-work.js'
 import { weldSoup } from '../vendor/mesh-kit/src/threemf-package.js';
 import { findAllPins, jointsOn, widenHoles, closeParts, testPrint3mf, loadGaps, freePins } from '../js/fit-work.js';
 import { loadManifold } from '../vendor/mesh-kit/src/csg.js';
+import { jointsOnPlate, jointForHole, choicesFor, hardwareCount, hardware3mf, boltLength } from '../js/hardware-work.js';
 globalThis.localStorage ??= /** @type {any} */ ({ getItem: () => null, setItem() {} });
 
 let failed = 0, passed = 0;
@@ -296,7 +297,42 @@ await test('milestone 5: a pin printed inside a hole is found, widened to the pr
   assert(freePins(m2, findAllPins(m2)).length === 1, 'the pin stands free above the block');
   const tp = await testPrint3mf('PETG');
   const back = await loadModel(src(tp.blob), 'fit-test.3mf');
-  assert(back.objects.length === 3 && tp.holeGaps.length === 12, 'test print objects ' + back.objects.length);
+  assert(back.objects.length === 7 && tp.holeGaps.length === 12, 'test print objects ' + back.objects.length);
+});
+
+await test('milestone 6: a bolt joint through two parts gets a printed bolt and nut, counted and saved as a 3MF', async () => {
+  const w = await loadManifold();
+  const soup = (/** @type {any} */ man) => { const g = man.getMesh(); return { positions: new Float32Array(g.vertProperties), indices: new Uint32Array(g.triVerts) }; };
+  // two 30x30 plates stacked with a 5.5 mm (M5 clearance) hole through both, and a 3.4 mm (M3) hole through both
+  const plate = (/** @type {number} */ z) => w.Manifold.cube([30, 30, 4]).translate([0, 0, z])
+    .subtract(w.Manifold.cylinder(20, 2.75, 2.75, 96).translate([8, 15, -5]))
+    .subtract(w.Manifold.cylinder(20, 1.7, 1.7, 96).translate([22, 15, -5]));
+  const a = soup(plate(0)), b = soup(plate(4.2));
+  const nv = a.positions.length / 3;
+  const positions = new Float32Array([...a.positions, ...b.positions]);
+  const indices = new Uint32Array([...a.indices, ...Array.from(b.indices, (i) => i + nv)]);
+  const fa = a.indices.length / 3, fb = b.indices.length / 3;
+  const model = /** @type {any} */ ({ name: 'stack', format: '3mf', positions, indices, faceState: new Uint8Array(fa + fb), subdiv: new Map(),
+    parts: [{ name: 'Lower', objectIndex: 0, firstFace: 0, faceCount: fa, firstVertex: 0, vertexCount: nv, extruder: 1 }, { name: 'Upper', objectIndex: 1, firstFace: fa, faceCount: fb, firstVertex: nv, vertexCount: b.positions.length / 3, extruder: 1 }],
+    objects: [{ name: 'Lower', firstPart: 0, partCount: 1 }, { name: 'Upper', firstPart: 1, partCount: 1 }], filamentColors: [], warnings: [], stats: {} });
+  const res = await write3mf(model, {});
+  const m = await loadModel(src(res.blob), 'stack.3mf');
+  const pl = new Placement(m, BED);
+  const joints = jointsOnPlate(findAllHoles(m)).sort((x, y) => x.size.localeCompare(y.size));
+  assert(joints.length === 2 && joints[0].size === 'M3' && joints[1].size === 'M5', 'joints ' + joints.map((j) => j.size));
+  assert(near(joints[1].grip, 8.2, 0.05) && joints[1].parts === 2, 'grip ' + joints[1].grip);
+  assert(choicesFor(joints[0], 'PLA').includes('up') && !choicesFor(joints[0], 'PLA').includes('bolt'), 'M3 offers size-up, no M3 bolt');
+  assert(choicesFor(joints[1], 'PLA').includes('bolt') && !choicesFor(joints[1], 'TPU').includes('bolt'), 'M5 bolt, but not in TPU');
+  assert(boltLength(joints[1], 'M5') === Math.ceil(8.2 + 4 + 1.2), 'bolt length');
+  const list = [{ joint: joints[0], choice: /** @type {const} */ ('pin') }, { joint: joints[1], choice: /** @type {const} */ ('bolt') }];
+  assert(hardwareCount(list, false).join('; ') === '1 M3 bolt and nut; 1 M5 bolt and nut', 'before ' + hardwareCount(list, false));
+  assert(hardwareCount(list, true).length === 0, 'after: none');
+  const hw = await hardware3mf(list, { press: 0.05, snug: 0.15, slide: 0.25, turn: 0.35, fuse: 0.3, thread: 0.4 }, 'stack-hardware');
+  const back = await loadModel(src(hw.blob), 'hw.3mf');
+  assert(back.objects.length === 3 && hw.pieces.some((p) => /M5 x 14 bolt/.test(p)), 'pin, bolt and nut saved ' + hw.pieces);
+  const one = findAllHoles(m).find((f) => Math.abs(f.hole.radius - 1.7) < 0.05);
+  const single = jointForHole(/** @type {any} */ (one), 'bolt');
+  assert(single && single.size === 'M3' && single.parts === 1, 'single hole joint');
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

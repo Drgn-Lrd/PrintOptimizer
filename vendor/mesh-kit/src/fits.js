@@ -11,6 +11,7 @@
  */
 
 /** @typedef {import('./holes.js').Hole} Hole */
+import { printedBolt, printedNut } from './hardware.js';
 
 /** @typedef {'press' | 'snug' | 'slide' | 'turn'} FitKind */
 
@@ -21,6 +22,7 @@
  * @property {number} slide slides in and out with little play
  * @property {number} turn turns freely (hinges, axles)
  * @property {number} fuse distance between surfaces printed together that still separate
+ * @property {number} thread diametral clearance between a printed bolt and nut, shared between them
  */
 
 /** @type {{ id: FitKind, label: string, detail: string }[]} */
@@ -39,10 +41,10 @@ export const FITS = [
  * @type {Record<string, GapSet>}
  */
 export const DEFAULT_GAPS = {
-  PLA: { press: 0.05, snug: 0.15, slide: 0.25, turn: 0.35, fuse: 0.3 },
-  PETG: { press: 0.1, snug: 0.2, slide: 0.3, turn: 0.45, fuse: 0.4 },
-  'ASA-CF': { press: 0.1, snug: 0.2, slide: 0.3, turn: 0.4, fuse: 0.35 },
-  TPU: { press: -0.2, snug: 0, slide: 0.2, turn: 0.4, fuse: 0.5 },
+  PLA: { press: 0.05, snug: 0.15, slide: 0.25, turn: 0.35, fuse: 0.3, thread: 0.4 },
+  PETG: { press: 0.1, snug: 0.2, slide: 0.3, turn: 0.45, fuse: 0.4, thread: 0.5 },
+  'ASA-CF': { press: 0.1, snug: 0.2, slide: 0.3, turn: 0.4, fuse: 0.35, thread: 0.45 },
+  TPU: { press: -0.2, snug: 0, slide: 0.2, turn: 0.4, fuse: 0.5, thread: 0.5 },
 };
 
 /**
@@ -309,6 +311,7 @@ export function gapLabel(/** @type {number} */ g) {
  * @property {number[]} holeGaps diametral gap of each hole on the bar, left to right
  * @property {number[]} ringGaps gap of each turning ring, left to right
  * @property {number} pinDiameter
+ * @property {string[]} threads sizes of the test bolts and nuts
  */
 
 /**
@@ -322,6 +325,8 @@ export function gapLabel(/** @type {number} */ g) {
  * @param {number} [o.pinDiameter] mm (default 6)
  * @param {number[]} [o.holeGaps]
  * @param {number[]} [o.ringGaps]
+ * @param {string[]} [o.threads] printed bolt and nut sizes to add (default M6 and M8; none for TPU)
+ * @param {number} [o.threadClearance] diametral, mm (default 0.4)
  * @returns {CalibrationPlate}
  */
 export function calibrationPlate(wasm, o = {}) {
@@ -406,7 +411,24 @@ export function calibrationPlate(wasm, o = {}) {
     objects.push({ name: 'Fit test: turning rings', ...soupOf(all) });
     all.delete();
   }
-  return { objects, holeGaps, ringGaps, pinDiameter: pinD };
+
+  // printed thread test: a short bolt and a nut in each size, beside the rings
+  const threads = o.threads ?? (o.material === 'TPU' ? [] : ['M6', 'M8']);
+  let tx = 12 + ringGaps.length * 24 + 4;
+  for (const size of threads) {
+    const b = printedBolt(wasm, { size, length: 12, clearance: o.threadClearance ?? 0.4 });
+    const n = printedNut(wasm, { size, clearance: o.threadClearance ?? 0.4 });
+    const bb = b.solid.boundingBox(), nb = n.solid.boundingBox();
+    const y0 = barW + 8;
+    const pb = b.solid.translate([tx - bb.min[0], y0 - bb.min[1], -bb.min[2]]);
+    const pn = n.solid.translate([tx - nb.min[0], y0 + (bb.max[1] - bb.min[1]) + 4 - nb.min[1], -nb.min[2]]);
+    b.solid.delete(); n.solid.delete();
+    objects.push({ name: `Fit test: ${size} bolt`, ...soupOf(pb) });
+    objects.push({ name: `Fit test: ${size} nut`, ...soupOf(pn) });
+    pb.delete(); pn.delete();
+    tx += Math.max(bb.max[0] - bb.min[0], nb.max[0] - nb.min[0]) + 6;
+  }
+  return { objects, holeGaps, ringGaps, pinDiameter: pinD, threads };
 }
 
 /**
@@ -416,7 +438,8 @@ export function calibrationPlate(wasm, o = {}) {
  * @param {GapSet} old
  * @param {number[]} holeGaps
  * @param {number[]} ringGaps
- * @param {{ press: number, snug: number, slide: number, turn: number, fuse: number }} picks
+ * @param {{ press: number, snug: number, slide: number, turn: number, fuse: number, thread?: number }} picks
+ *   thread: -1 nuts were loose, 0 they turned on by hand (or not tried), 1 they were tight or wouldn't go on
  * @returns {GapSet}
  */
 export function gapsFromTest(old, holeGaps, ringGaps, picks) {
@@ -427,6 +450,8 @@ export function gapsFromTest(old, holeGaps, ringGaps, picks) {
     if (i >= 0 && i < holeGaps.length) out[f] = holeGaps[i];
   }
   if (picks.fuse >= 0 && picks.fuse < ringGaps.length) out.fuse = ringGaps[picks.fuse];
+  if (picks.thread === 1) out.thread = Math.round((out.thread + 0.1) * 100) / 100;
+  if (picks.thread === -1) out.thread = Math.max(0.1, Math.round((out.thread - 0.1) * 100) / 100);
   // keep the fits in order: each at least as loose as the one before
   out.snug = Math.max(out.snug, out.press);
   out.slide = Math.max(out.slide, out.snug);

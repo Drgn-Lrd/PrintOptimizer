@@ -7,7 +7,7 @@
 <meta name="claude:search" content="A browser tool for 3D printing that opens STL and 3MF models, shows them on a printer bed with an overhang heat map, finds sideways holes and reshapes them as teardrops or diamonds, suggests the best orientation, and saves the model again without losing 3MF colors or slicer settings. Dark and parchment themes. Similar to a slicer preview or a printability checker.">
 <meta name="description" content="Find the parts of an STL or 3MF model that print badly and fix them for the way you'll use the part. Runs in your browser; nothing is uploaded.">
 <link rel="stylesheet" href="vendor/mesh-kit/src/theme.css">
-<link rel="stylesheet" href="css/app.css?v=0.5.0">
+<link rel="stylesheet" href="css/app.css?v=0.6.0">
 </head>
 <body>
 <header class="topbar">
@@ -161,6 +161,15 @@
       <p id="gap-result" class="fin-result" hidden></p>
     </section>
 
+    <section id="hardware">
+      <h2>Replace the hardware</h2>
+      <p id="hw-summary" class="mk-muted small">Open a model to find its bolt joints.</p>
+      <ul id="hw-list" class="hw-list"></ul>
+      <p id="hw-count" class="fin-result" hidden></p>
+      <div class="btn-row"><button id="btn-hw-save" class="mk-btn primary" data-needs-model disabled hidden>Save printed hardware (3MF)</button></div>
+      <p class="mk-muted small">A joint is a clearance hole lined up through two or more parts, or a hole you mark for a bolt or screw under Holes. Printed bolts lie on a flat side so the layers run along the shaft, and their threads use the printed-thread gap from the table. Steel is still the right answer for knocks, shaking, heat, or anything holding a person.</p>
+    </section>
+
     <section>
       <h2>Orientation</h2>
       <div id="object-row" class="form" hidden>
@@ -260,6 +269,7 @@
     <li><strong>Counterbores</strong> printed face down get a stepped bridge, and <strong>bottom edges</strong> that are rounded become 45° chamfers. A small chamfer on a sharp bottom edge hides elephant foot.</li>
     <li><strong>Undo and Redo</strong> (Ctrl+Z and Ctrl+Y) cover every turn, tilt and hole change.</li>
     <li><strong>Fits:</strong> a gap table for press, snug, sliding and turning fits in PLA, PETG, ASA-CF and TPU, tuned by a test print. Holes can be sized for a pin or a length of filament, pins printed inside holes are checked for room to break free, and pin tips can be chamfered.</li>
+    <li><strong>Replace the hardware:</strong> bolt holes lined up through two or more parts are found, and each joint can get a printed bolt and nut (M5 and up), a snap pin, a rivet, or keep its metal. It counts the screws and nuts saved and saves the printed pieces as a 3MF.</li>
     <li><strong>View cube:</strong> click a face, edge or corner of the small cube in the corner to look from there, drag it to turn the view, or press Home to go back.</li>
     <li><strong>Saves safely:</strong> a 3MF keeps its colors, paint, plates and slicer settings. Only the parts you changed are rewritten, and every export is read back and checked.</li>
   </ul>
@@ -270,8 +280,8 @@
     <li><span class="done">Done:</span> fin supports, bed pads and the strength check, from support-fins.</li>
     <li><span class="done">Done:</span> counterbores, lead-in chamfers on hole ends, and bottom edges (chamfer instead of fillet, elephant foot).</li>
     <li><span class="done">Done:</span> fits and clearances for PLA, PETG, ASA-CF and TPU, with a test print.</li>
-    <li><span class="now">Next:</span> replace the hardware: printed bolts, nuts, pins and rivets, or joints that need none.</li>
-    <li>A library of pins, latches and snap fits.</li>
+    <li><span class="done">Done:</span> replace the hardware with printed bolts, nuts, snap pins and rivets.</li>
+    <li><span class="now">Next:</span> a library of pins, latches, snap fits, dovetails and other joints that need no hardware.</li>
     <li>Deeper checks: thin walls, small features and latches.</li>
     <li>Release polish, then STEP files.</li>
   </ol>
@@ -306,11 +316,12 @@
 <script type="importmap" id="module-versions">
 {
  "imports": {
-  "./js/app.js": "./js/app.js?h=82cf6d3604",
+  "./js/app.js": "./js/app.js?h=30b40d0e45",
   "./js/colors.js": "./js/colors.js?h=3cf1f178c7",
   "./js/fin-work.js": "./js/fin-work.js?h=f9167bb116",
   "./js/fin-worker.js": "./js/fin-worker.js?h=1d14678209",
-  "./js/fit-work.js": "./js/fit-work.js?h=8f397cbb5f",
+  "./js/fit-work.js": "./js/fit-work.js?h=a420196050",
+  "./js/hardware-work.js": "./js/hardware-work.js?h=3af081e1f6",
   "./js/hole-work.js": "./js/hole-work.js?h=6d63a98bf0",
   "./js/load-worker.js": "./js/load-worker.js?h=6420678f05",
   "./js/placement.js": "./js/placement.js?h=40c2d16965",
@@ -324,8 +335,9 @@
   "./vendor/mesh-kit/src/byte-source.js": "./vendor/mesh-kit/src/byte-source.js?h=01b4498c33",
   "./vendor/mesh-kit/src/counterbore.js": "./vendor/mesh-kit/src/counterbore.js?h=1224e8347b",
   "./vendor/mesh-kit/src/csg.js": "./vendor/mesh-kit/src/csg.js?h=de47fd1855",
-  "./vendor/mesh-kit/src/fits.js": "./vendor/mesh-kit/src/fits.js?h=25f5868487",
+  "./vendor/mesh-kit/src/fits.js": "./vendor/mesh-kit/src/fits.js?h=8ddc03ce75",
   "./vendor/mesh-kit/src/growable-arrays.js": "./vendor/mesh-kit/src/growable-arrays.js?h=fed2e8a4dd",
+  "./vendor/mesh-kit/src/hardware.js": "./vendor/mesh-kit/src/hardware.js?h=99b6aa1d77",
   "./vendor/mesh-kit/src/hole-fix.js": "./vendor/mesh-kit/src/hole-fix.js?h=ac7f5b5b33",
   "./vendor/mesh-kit/src/holes.js": "./vendor/mesh-kit/src/holes.js?h=8f5a78356b",
   "./vendor/mesh-kit/src/mesh-topology.js": "./vendor/mesh-kit/src/mesh-topology.js?h=18fa32f863",

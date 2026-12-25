@@ -164,3 +164,13 @@ body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow
 .cal-read summary { cursor: pointer; color: var(--accent); font-weight: 600; }
 .cal-read .form { margin-top: .4rem; }
 .fit-fields { margin-top: .4rem; }
+
+/* replace the hardware */
+.hw-list { list-style: none; margin: .4rem 0; padding: 0; display: grid; gap: .5rem; }
+.hw-row { border: 1px solid var(--border); border-radius: 8px; padding: .5rem .6rem; background: var(--raised); font-size: .85rem; }
+.hw-head { margin-bottom: .35rem; }
+.hw-q { display: flex; flex-wrap: wrap; gap: .4rem .8rem; }
+.hw-q label, .hw-choice { display: flex; align-items: center; gap: .35rem; color: var(--muted); }
+.hw-choice { margin-top: .35rem; }
+.hw-choice select { flex: 1; min-width: 0; }
+.hw-row p { margin: .35rem 0 0; }

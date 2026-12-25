@@ -7,7 +7,7 @@ It's built on design-for-printing techniques that Slant 3D shares openly, plus o
 each credited in the app under **How it works**. PrintOptimizer is an independent project, not made or
 endorsed by Slant 3D.
 
-## What works now (milestones 1 to 5)
+## What works now (milestones 1 to 6)
 
 - Opens STL and 3MF files, including OrcaSlicer, Snapmaker Orca, Bambu Studio and PrusaSlicer projects with paint.
 - Shows the model on your printer's bed (Snapmaker U1 by default) with an overhang heat map.
@@ -33,6 +33,12 @@ endorsed by Slant 3D.
   printer. Holes for a pin, a hinge or a press fit can be sized for a pin or 1.75 mm filament from the table. Pins
   printed inside holes are checked for room to break free and can be widened around without cutting the pin, pin tips
   can be chamfered, and parts on a plate that come too close together are listed.
+- Replace the hardware: clearance holes lined up through two or more parts are found as bolt joints, and any hole can
+  be marked for a bolt or a screw. Say how often each joint comes apart and what load it takes, and it suggests a
+  printed bolt and nut (M5 and up, ISO coarse threads, laid flat so the layers run along the shaft), a snap pin, a
+  rivet, or keeping the metal (always for knocks, shaking, heat or a person's weight). Smaller bolt holes can be
+  widened for a printed M5. It counts the store-bought hardware before and after and saves the printed pieces as a
+  3MF. The fit test print includes an M6 and an M8 bolt and nut to check printed threads.
 - Undo and Redo (Ctrl+Z, Ctrl+Y) for every turn, tilt and change to the mesh.
 - If the browser can't draw 3D (WebGL off), every check, fix and export still works.
 - Checks: overhangs past the limit, bed contact, watertight mesh, fits the bed. Short flat ceilings that
@@ -59,7 +65,7 @@ Milestones:
 3. Orientation for strength and fin supports (done)
 4. Counterbores, lead-in chamfers on hole ends, and bottom edges (done)
 5. Fits and clearances, with a calibration print (done)
-6. Replace the hardware
+6. Replace the hardware (done)
 7. Feature library
 8. Deeper checks
 9. Release polish, then STEP import
@@ -79,6 +85,7 @@ any local web server (browsers block JavaScript modules opened straight from a f
 | `js/placement.js` | Where each part sits; orientation changes never touch the mesh |
 | `js/hole-work.js` | Finding sideways holes, what each is for, and cutting the new shapes |
 | `js/fit-work.js` | The gap table, pins and joints, gaps between parts, and the fit test print |
+| `js/hardware-work.js` | Bolt joints, what replaces each one, the hardware count, and the printed hardware 3MF |
 | `js/sample.js` | The built-in sample bracket |
 | `js/fin-work.js`, `js/fin-worker.js` | Fins, bed pads and the strength check, through support-fins |
 | `vendor/three-addons/` | three.js TransformControls (MIT), for the turning rings |
