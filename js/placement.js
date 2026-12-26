@@ -4,9 +4,9 @@
  * the loader produced. Orientation changes only ever touch this transform,
  * so the mesh, its paint and every other 3MF entry stay exactly as loaded.
  */
-import { IDENTITY12, mul12, translation12, rotationBetween, axisAngle, apply12, transformPositions } from '../vendor/mesh-kit/src/transform.js';
+import { IDENTITY12, mul12, translation12, rotationBetween, axisAngle, apply12, transformPositions } from '../../mesh-kit/v0.7.1/src/transform.js';
 
-/** @typedef {import('../vendor/mesh-kit/src/model-data.js').ModelData} ModelData */
+/** @typedef {import('../../mesh-kit/v0.7.1/src/model-data.js').ModelData} ModelData */
 /** @typedef {number[]} Mat12 */
 
 /**

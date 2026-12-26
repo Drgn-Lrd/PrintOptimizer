@@ -11,25 +11,25 @@ import { makeSampleWithHoles } from './sample.js';
 import { overhangColors, paintColors, plainColors, markFaces } from './colors.js';
 import { findAllHoles, holesInPart, upOf, tiltOf, holeStatus, matchingHoles, applyHoleFixes, sizeOptions, PURPOSES, SHAPE_INFO, leadInSize, findAllCounterbores, bridgeCounterbores, bottomEdges, chamferBottoms } from './hole-work.js';
 import { loadGaps, saveGaps, isTuned, FIT_FOR_PURPOSE, guessPin, findAllPins, jointsOn, widenHoles, chamferPins, freePins, closeParts, testPrint3mf, FITS, fitLabel, holeDiameterFor, gapLabel, gapsFromTest } from './fit-work.js';
-import { calibrationHoleGaps, RING_GAPS } from '../vendor/mesh-kit/src/fits.js';
+import { calibrationHoleGaps, RING_GAPS } from '../../mesh-kit/v0.7.1/src/fits.js';
 import { jointsOnPlate, jointForHole, choicesFor, hardwareCount, hardware3mf, recommendHardware, boltLength, CHOICES, METRIC, CLEARANCE as BOLT_CLEARANCE } from './hardware-work.js';
-import { analyzeOverhangs } from '../vendor/mesh-kit/src/overhang.js';
-import { suggestOrientations } from '../vendor/mesh-kit/src/orientation.js';
-import { buildVertexFaces, buildNeighbors } from '../vendor/mesh-kit/src/mesh-topology.js';
-import { writeStl } from '../vendor/mesh-kit/src/stl-writer.js';
-import { write3mf } from '../vendor/mesh-kit/src/threemf-writer.js';
-import { openPackage, writePackageWithTransforms } from '../vendor/mesh-kit/src/threemf-package.js';
-import { loadModel } from '../vendor/mesh-kit/src/model-loader.js';
-import { blobSource } from '../vendor/mesh-kit/src/byte-source.js';
-import { saveBlob } from '../vendor/mesh-kit/src/save-file.js';
-import { SUBDIV } from '../vendor/mesh-kit/src/model-data.js';
-import { plateShift } from '../vendor/mesh-kit/src/plates.js';
-import { mul12, translation12, invert12, transformPositions, rotationBetween } from '../vendor/mesh-kit/src/transform.js';
-import { weldSoup } from '../vendor/mesh-kit/src/threemf-package.js';
+import { analyzeOverhangs } from '../../mesh-kit/v0.7.1/src/overhang.js';
+import { suggestOrientations } from '../../mesh-kit/v0.7.1/src/orientation.js';
+import { buildVertexFaces, buildNeighbors } from '../../mesh-kit/v0.7.1/src/mesh-topology.js';
+import { writeStl } from '../../mesh-kit/v0.7.1/src/stl-writer.js';
+import { write3mf } from '../../mesh-kit/v0.7.1/src/threemf-writer.js';
+import { openPackage, writePackageWithTransforms } from '../../mesh-kit/v0.7.1/src/threemf-package.js';
+import { loadModel } from '../../mesh-kit/v0.7.1/src/model-loader.js';
+import { blobSource } from '../../mesh-kit/v0.7.1/src/byte-source.js';
+import { saveBlob } from '../../mesh-kit/v0.7.1/src/save-file.js';
+import { SUBDIV } from '../../mesh-kit/v0.7.1/src/model-data.js';
+import { plateShift } from '../../mesh-kit/v0.7.1/src/plates.js';
+import { mul12, translation12, invert12, transformPositions, rotationBetween } from '../../mesh-kit/v0.7.1/src/transform.js';
+import { weldSoup } from '../../mesh-kit/v0.7.1/src/threemf-package.js';
 
-/** @typedef {import('../vendor/mesh-kit/src/model-data.js').ModelData} ModelData */
-/** @typedef {import('../vendor/mesh-kit/src/overhang.js').OverhangResult} OverhangResult */
-/** @typedef {import('../vendor/mesh-kit/src/orientation.js').OrientationCandidate} OrientationCandidate */
+/** @typedef {import('../../mesh-kit/v0.7.1/src/model-data.js').ModelData} ModelData */
+/** @typedef {import('../../mesh-kit/v0.7.1/src/overhang.js').OverhangResult} OverhangResult */
+/** @typedef {import('../../mesh-kit/v0.7.1/src/orientation.js').OrientationCandidate} OrientationCandidate */
 /** @typedef {import('./hole-work.js').FoundHole} FoundHole */
 /** @typedef {import('./hole-work.js').FixShape} FixShape */
 
@@ -1637,7 +1637,7 @@ function meshEdits() {
 function partAdds() {
   const m = /** @type {ModelData} */ (state.model);
   const pl = /** @type {Placement} */ (state.placement);
-  /** @type {import('../vendor/mesh-kit/src/threemf-package.js').PartAdd[]} */
+  /** @type {import('../../mesh-kit/v0.7.1/src/threemf-package.js').PartAdd[]} */
   const out = [];
   for (const [i, f] of state.fins) {
     const o = m.objects[i];

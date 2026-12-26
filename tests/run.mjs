@@ -2,23 +2,23 @@
  * PrintOptimizer tests (the parts that don't need a browser). Run with:
  *   node tests/run.mjs
  */
-import { blobSource } from '../vendor/mesh-kit/src/byte-source.js';
-import { loadModel } from '../vendor/mesh-kit/src/model-loader.js';
-import { writeStl } from '../vendor/mesh-kit/src/stl-writer.js';
-import { openPackage, writePackageWithTransforms } from '../vendor/mesh-kit/src/threemf-package.js';
-import { write3mf } from '../vendor/mesh-kit/src/threemf-writer.js';
-import { analyzeOverhangs } from '../vendor/mesh-kit/src/overhang.js';
+import { blobSource } from '../../mesh-kit/v0.7.1/src/byte-source.js';
+import { loadModel } from '../../mesh-kit/v0.7.1/src/model-loader.js';
+import { writeStl } from '../../mesh-kit/v0.7.1/src/stl-writer.js';
+import { openPackage, writePackageWithTransforms } from '../../mesh-kit/v0.7.1/src/threemf-package.js';
+import { write3mf } from '../../mesh-kit/v0.7.1/src/threemf-writer.js';
+import { analyzeOverhangs } from '../../mesh-kit/v0.7.1/src/overhang.js';
 import { Placement } from '../js/placement.js';
 import { makeSample } from '../js/sample.js';
 import { boxMesh, orcaStyle3mf, twoPlate3mf } from './fixtures.js';
-import { plateShift } from '../vendor/mesh-kit/src/plates.js';
+import { plateShift } from '../../mesh-kit/v0.7.1/src/plates.js';
 import { makeSampleWithHoles } from '../js/sample.js';
 import { findAllHoles, upOf, holeStatus, applyHoleFixes, matchingHoles, sizeOptions, bottomEdges, chamferBottoms, leadInSize } from '../js/hole-work.js';
-import { invert12, transformPositions, mul12 } from '../vendor/mesh-kit/src/transform.js';
+import { invert12, transformPositions, mul12 } from '../../mesh-kit/v0.7.1/src/transform.js';
 import { buildFinsFor, strengthVerdict, strongestPose } from '../js/fin-work.js';
-import { weldSoup } from '../vendor/mesh-kit/src/threemf-package.js';
+import { weldSoup } from '../../mesh-kit/v0.7.1/src/threemf-package.js';
 import { findAllPins, jointsOn, widenHoles, closeParts, testPrint3mf, loadGaps, freePins } from '../js/fit-work.js';
-import { loadManifold } from '../vendor/mesh-kit/src/csg.js';
+import { loadManifold } from '../../mesh-kit/v0.7.1/src/csg.js';
 import { jointsOnPlate, jointForHole, choicesFor, hardwareCount, hardware3mf, boltLength } from '../js/hardware-work.js';
 globalThis.localStorage ??= /** @type {any} */ ({ getItem: () => null, setItem() {} });
 

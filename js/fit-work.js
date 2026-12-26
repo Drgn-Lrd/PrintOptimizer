@@ -3,20 +3,20 @@
  * each material), pins and the holes they sit in, parts printed close
  * together, and the fit test print.
  */
-import { findHoles } from '../vendor/mesh-kit/src/holes.js';
-import { buildVertexFaces, buildNeighbors } from '../vendor/mesh-kit/src/mesh-topology.js';
-import { openEnds, holeCutter } from '../vendor/mesh-kit/src/hole-fix.js';
-import { DEFAULT_GAPS, FITS, fitLabel, holeDiameterFor, findJoints, pinTipCutters, widenCutter, calibrationPlate, gapsFromTest, gapLabel } from '../vendor/mesh-kit/src/fits.js';
-import { loadManifold, partGaps } from '../vendor/mesh-kit/src/csg.js';
-import { transformPositions, apply12 } from '../vendor/mesh-kit/src/transform.js';
-import { write3mf } from '../vendor/mesh-kit/src/threemf-writer.js';
+import { findHoles } from '../../mesh-kit/v0.7.1/src/holes.js';
+import { buildVertexFaces, buildNeighbors } from '../../mesh-kit/v0.7.1/src/mesh-topology.js';
+import { openEnds, holeCutter } from '../../mesh-kit/v0.7.1/src/hole-fix.js';
+import { DEFAULT_GAPS, FITS, fitLabel, holeDiameterFor, findJoints, pinTipCutters, widenCutter, calibrationPlate, gapsFromTest, gapLabel } from '../../mesh-kit/v0.7.1/src/fits.js';
+import { loadManifold, partGaps } from '../../mesh-kit/v0.7.1/src/csg.js';
+import { transformPositions, apply12 } from '../../mesh-kit/v0.7.1/src/transform.js';
+import { write3mf } from '../../mesh-kit/v0.7.1/src/threemf-writer.js';
 import { partMesh, cutParts, tiltOf, upOf } from './hole-work.js';
 
 export { FITS, fitLabel, holeDiameterFor, gapLabel, gapsFromTest };
 
-/** @typedef {import('../vendor/mesh-kit/src/model-data.js').ModelData} ModelData */
-/** @typedef {import('../vendor/mesh-kit/src/fits.js').GapSet} GapSet */
-/** @typedef {import('../vendor/mesh-kit/src/fits.js').FitKind} FitKind */
+/** @typedef {import('../../mesh-kit/v0.7.1/src/model-data.js').ModelData} ModelData */
+/** @typedef {import('../../mesh-kit/v0.7.1/src/fits.js').GapSet} GapSet */
+/** @typedef {import('../../mesh-kit/v0.7.1/src/fits.js').FitKind} FitKind */
 /** @typedef {import('./hole-work.js').FoundHole} FoundHole */
 
 const KEY = 'printoptimizer.gaps.v1';

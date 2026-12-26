@@ -7,17 +7,17 @@
  * flat-topped teardrop. Everything here works in the model's loaded
  * coordinates, so it doesn't change when the part is turned.
  */
-import { findHoles } from '../vendor/mesh-kit/src/holes.js';
-import { buildVertexFaces, buildNeighbors } from '../vendor/mesh-kit/src/mesh-topology.js';
-import { cutPart, withPart } from '../vendor/mesh-kit/src/csg.js';
-import { holeCutter, openEnds, CLEARANCE, leadInCutters, leadInSize } from '../vendor/mesh-kit/src/hole-fix.js';
-import { findCounterbores, bridgeCutters } from '../vendor/mesh-kit/src/counterbore.js';
-import { measureBottomRound, bottomChamferCutters } from '../vendor/mesh-kit/src/bottom-edge.js';
-import { transformPositions, invert12 } from '../vendor/mesh-kit/src/transform.js';
-import { replacePart } from '../vendor/mesh-kit/src/model-edit.js';
+import { findHoles } from '../../mesh-kit/v0.7.1/src/holes.js';
+import { buildVertexFaces, buildNeighbors } from '../../mesh-kit/v0.7.1/src/mesh-topology.js';
+import { cutPart, withPart } from '../../mesh-kit/v0.7.1/src/csg.js';
+import { holeCutter, openEnds, CLEARANCE, leadInCutters, leadInSize } from '../../mesh-kit/v0.7.1/src/hole-fix.js';
+import { findCounterbores, bridgeCutters } from '../../mesh-kit/v0.7.1/src/counterbore.js';
+import { measureBottomRound, bottomChamferCutters } from '../../mesh-kit/v0.7.1/src/bottom-edge.js';
+import { transformPositions, invert12 } from '../../mesh-kit/v0.7.1/src/transform.js';
+import { replacePart } from '../../mesh-kit/v0.7.1/src/model-edit.js';
 
-/** @typedef {import('../vendor/mesh-kit/src/model-data.js').ModelData} ModelData */
-/** @typedef {import('../vendor/mesh-kit/src/holes.js').Hole} Hole */
+/** @typedef {import('../../mesh-kit/v0.7.1/src/model-data.js').ModelData} ModelData */
+/** @typedef {import('../../mesh-kit/v0.7.1/src/holes.js').Hole} Hole */
 /** @typedef {'teardrop' | 'flatTop' | 'diamond'} FixShape */
 
 export { CLEARANCE, leadInSize };
@@ -218,7 +218,7 @@ export async function applyHoleFixes(model, fixes, origins) {
  * @typedef {object} FoundCounterbore
  * @property {number} part
  * @property {number} object
- * @property {import('../vendor/mesh-kit/src/counterbore.js').Counterbore} cb
+ * @property {import('../../mesh-kit/v0.7.1/src/counterbore.js').Counterbore} cb
  */
 
 /**

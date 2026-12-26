@@ -174,3 +174,6 @@ body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow
 .hw-choice { margin-top: .35rem; display: grid; grid-template-columns: auto minmax(0, 1fr); }
 .hw-choice select, .hw-q select { width: 100%; min-width: 0; max-width: 100%; }
 .hw-row p { margin: .35rem 0 0; }
+
+/* The shared Drgn_Lrd tools menu (from mesh-kit/site/nav.js) gets its own row above the brand. */
+.topbar > .site-nav { flex-basis: 100%; margin: -.35rem 0 -.25rem -.6rem; }

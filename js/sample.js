@@ -37,7 +37,7 @@ function triangulate(pts) {
   return out;
 }
 
-/** @returns {import('../vendor/mesh-kit/src/model-data.js').ModelData} */
+/** @returns {import('../../mesh-kit/v0.7.1/src/model-data.js').ModelData} */
 export function makeSample() {
   const n = OUTLINE.length;
   /** @type {number[]} */
@@ -77,13 +77,13 @@ export function makeSample() {
  * (lying on its side, so it needs fixing) and one through the base (upright,
  * so it prints round). Falls back to the plain bracket if the geometry
  * engine can't load.
- * @returns {Promise<import('../vendor/mesh-kit/src/model-data.js').ModelData>}
+ * @returns {Promise<import('../../mesh-kit/v0.7.1/src/model-data.js').ModelData>}
  */
 export async function makeSampleWithHoles() {
   const m = makeSample();
   try {
-    const { cutPart } = await import('../vendor/mesh-kit/src/csg.js');
-    const { holeCutter } = await import('../vendor/mesh-kit/src/hole-fix.js');
+    const { cutPart } = await import('../../mesh-kit/v0.7.1/src/csg.js');
+    const { holeCutter } = await import('../../mesh-kit/v0.7.1/src/hole-fix.js');
     const holes = [
       { axis: [1, 0, 0], center: [3, DEPTH / 2, 22], length: 6 },
       { axis: [0, 0, 1], center: [28, DEPTH / 2, 2], length: 4 },

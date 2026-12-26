@@ -3,15 +3,15 @@
  * gets in place of store-bought screws and nuts, count the hardware saved,
  * and build the printed bolts, nuts, snap pins and rivets as a 3MF.
  */
-import { METRIC, boltJoints, sizeForHole, sizeForPilot, recommendHardware, printedBolt, printedNut, snapPin, rivet, layOut } from '../vendor/mesh-kit/src/hardware.js';
-import { CLEARANCE } from '../vendor/mesh-kit/src/hole-fix.js';
-import { loadManifold } from '../vendor/mesh-kit/src/csg.js';
+import { METRIC, boltJoints, sizeForHole, sizeForPilot, recommendHardware, printedBolt, printedNut, snapPin, rivet, layOut } from '../../mesh-kit/v0.7.1/src/hardware.js';
+import { CLEARANCE } from '../../mesh-kit/v0.7.1/src/hole-fix.js';
+import { loadManifold } from '../../mesh-kit/v0.7.1/src/csg.js';
 import { placed, objectsTo3mf } from './fit-work.js';
 
 export { METRIC, sizeForHole, recommendHardware, CLEARANCE };
 
 /** @typedef {import('./hole-work.js').FoundHole} FoundHole */
-/** @typedef {import('../vendor/mesh-kit/src/fits.js').GapSet} GapSet */
+/** @typedef {import('../../mesh-kit/v0.7.1/src/fits.js').GapSet} GapSet */
 /** @typedef {'bolt' | 'pin' | 'rivet' | 'metal' | 'up'} HardwareChoice */
 
 /**
@@ -130,7 +130,7 @@ export function boltLength(j, size) {
  */
 export async function hardware3mf(list, gaps, name) {
   const wasm = await loadManifold();
-  /** @type {import('../vendor/mesh-kit/src/hardware.js').PrintedPiece[]} */
+  /** @type {import('../../mesh-kit/v0.7.1/src/hardware.js').PrintedPiece[]} */
   const pieces = [];
   for (const { joint, choice } of list) {
     if (choice === 'bolt' || choice === 'up') {

@@ -21,7 +21,7 @@ import {
 	SphereGeometry,
 	TorusGeometry,
 	Vector3
-} from '../mesh-kit/lib/three.js';
+} from '../../../mesh-kit/v0.7.1/lib/three.js';
 
 const _raycaster = new Raycaster();
 

@@ -91,7 +91,7 @@ any local web server (browsers block JavaScript modules opened straight from a f
 | `vendor/three-addons/` | three.js TransformControls (MIT), for the turning rings |
 | `vendor/support-fins/` | The [support-fins](https://github.com/gittrahan/support-fins) engine by gittrahan, MIT, copied unchanged (see its README) |
 | `js/load-worker.js` | Reads files in the background |
-| `vendor/mesh-kit/` | Pinned copy of [mesh-kit](https://github.com/Drgn-Lrd/mesh-kit), the code shared with MeshPainter (version in `VERSION`) |
+| `../mesh-kit/v0.7.1/` | Not in this repo: [mesh-kit](https://github.com/Drgn-Lrd/mesh-kit), the shared code, served once at drgn-lrd.github.io/mesh-kit/. PrintOptimizer loads the frozen v0.7.1 release, and the shared menu and colors from `mesh-kit/site/`. |
 | `tests/` | `node tests/run.mjs` |
 | `tools/stamp-imports.mjs` | Run after changing any module: updates the import map in `index.html`, so browsers fetch changed modules fresh after an update |
 
@@ -99,3 +99,12 @@ any local web server (browsers block JavaScript modules opened straight from a f
 
 GPL-3.0. Bundled code keeps its own license: three.js, fflate and support-fins are MIT, Manifold is Apache-2.0, and
 support-fins' Clipper library is under the Boost Software License.
+
+## Shared code and working locally
+
+PrintOptimizer doesn't keep its own copy of mesh-kit. It loads it from the same site, at
+`drgn-lrd.github.io/mesh-kit/v0.7.1/`, by relative path (`../../mesh-kit/v0.7.1/...` from `js/`). To move to a newer
+mesh-kit release, change `v0.7.1` in those paths and run the tests.
+
+To run the tests or try it locally, clone mesh-kit next to this repo (`some-folder/mesh-kit` and
+`some-folder/PrintOptimizer`), then run `node tests/run.mjs` here, or serve `some-folder/` and open `/PrintOptimizer/`.

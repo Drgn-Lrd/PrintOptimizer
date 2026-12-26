@@ -6,11 +6,12 @@
 <title>PrintOptimizer</title>
 <meta name="claude:search" content="A browser tool for 3D printing that opens STL and 3MF models, shows them on a printer bed with an overhang heat map, finds sideways holes and reshapes them as teardrops or diamonds, suggests the best orientation, and saves the model again without losing 3MF colors or slicer settings. Dark and parchment themes. Similar to a slicer preview or a printability checker.">
 <meta name="description" content="Find the parts of an STL or 3MF model that print badly and fix them for the way you'll use the part. Runs in your browser; nothing is uploaded.">
-<link rel="stylesheet" href="vendor/mesh-kit/src/theme.css">
-<link rel="stylesheet" href="css/app.css?v=0.6.1">
+<link rel="stylesheet" href="../mesh-kit/site/theme.css">
+<link rel="stylesheet" href="css/app.css?v=0.6.2">
 </head>
 <body>
 <header class="topbar">
+  <nav class="site-nav" data-site-nav aria-label="Drgn_Lrd tools"></nav>
   <div class="brand">
     <span class="logo" aria-hidden="true"></span>
     <div>
@@ -316,48 +317,18 @@
 <script type="importmap" id="module-versions">
 {
  "imports": {
-  "./js/app.js": "./js/app.js?h=30b40d0e45",
-  "./js/colors.js": "./js/colors.js?h=3cf1f178c7",
+  "./js/app.js": "./js/app.js?h=b081b7d496",
+  "./js/colors.js": "./js/colors.js?h=3173196a2f",
   "./js/fin-work.js": "./js/fin-work.js?h=f9167bb116",
   "./js/fin-worker.js": "./js/fin-worker.js?h=1d14678209",
-  "./js/fit-work.js": "./js/fit-work.js?h=a420196050",
-  "./js/hardware-work.js": "./js/hardware-work.js?h=3af081e1f6",
-  "./js/hole-work.js": "./js/hole-work.js?h=6d63a98bf0",
-  "./js/load-worker.js": "./js/load-worker.js?h=6420678f05",
-  "./js/placement.js": "./js/placement.js?h=40c2d16965",
+  "./js/fit-work.js": "./js/fit-work.js?h=89e15220ea",
+  "./js/hardware-work.js": "./js/hardware-work.js?h=8353ab169a",
+  "./js/hole-work.js": "./js/hole-work.js?h=50bb3a9380",
+  "./js/load-worker.js": "./js/load-worker.js?h=424a492004",
+  "./js/placement.js": "./js/placement.js?h=f81ea4d894",
   "./js/profile.js": "./js/profile.js?h=283c78c34e",
-  "./js/sample.js": "./js/sample.js?h=766f334c32",
-  "./js/viewer.js": "./js/viewer.js?h=4ba186385d",
-  "./vendor/mesh-kit/lib/fflate.js": "./vendor/mesh-kit/lib/fflate.js?h=d33a216730",
-  "./vendor/mesh-kit/lib/manifold.js": "./vendor/mesh-kit/lib/manifold.js?h=9219875177",
-  "./vendor/mesh-kit/lib/three.js": "./vendor/mesh-kit/lib/three.js?h=51d02c347d",
-  "./vendor/mesh-kit/src/bottom-edge.js": "./vendor/mesh-kit/src/bottom-edge.js?h=569f4b954b",
-  "./vendor/mesh-kit/src/byte-source.js": "./vendor/mesh-kit/src/byte-source.js?h=01b4498c33",
-  "./vendor/mesh-kit/src/counterbore.js": "./vendor/mesh-kit/src/counterbore.js?h=1224e8347b",
-  "./vendor/mesh-kit/src/csg.js": "./vendor/mesh-kit/src/csg.js?h=de47fd1855",
-  "./vendor/mesh-kit/src/fits.js": "./vendor/mesh-kit/src/fits.js?h=8ddc03ce75",
-  "./vendor/mesh-kit/src/growable-arrays.js": "./vendor/mesh-kit/src/growable-arrays.js?h=fed2e8a4dd",
-  "./vendor/mesh-kit/src/hardware.js": "./vendor/mesh-kit/src/hardware.js?h=99b6aa1d77",
-  "./vendor/mesh-kit/src/hole-fix.js": "./vendor/mesh-kit/src/hole-fix.js?h=ac7f5b5b33",
-  "./vendor/mesh-kit/src/holes.js": "./vendor/mesh-kit/src/holes.js?h=8f5a78356b",
-  "./vendor/mesh-kit/src/mesh-topology.js": "./vendor/mesh-kit/src/mesh-topology.js?h=18fa32f863",
-  "./vendor/mesh-kit/src/model-data.js": "./vendor/mesh-kit/src/model-data.js?h=ae2c3a5dec",
-  "./vendor/mesh-kit/src/model-edit.js": "./vendor/mesh-kit/src/model-edit.js?h=83c6a2a0b5",
-  "./vendor/mesh-kit/src/model-loader.js": "./vendor/mesh-kit/src/model-loader.js?h=f6448bc67b",
-  "./vendor/mesh-kit/src/orientation.js": "./vendor/mesh-kit/src/orientation.js?h=ed07660186",
-  "./vendor/mesh-kit/src/overhang.js": "./vendor/mesh-kit/src/overhang.js?h=1963dd4116",
-  "./vendor/mesh-kit/src/paint-codec.js": "./vendor/mesh-kit/src/paint-codec.js?h=0d8bec0312",
-  "./vendor/mesh-kit/src/plates.js": "./vendor/mesh-kit/src/plates.js?h=ae43d4876c",
-  "./vendor/mesh-kit/src/round-trip-check.js": "./vendor/mesh-kit/src/round-trip-check.js?h=99cb27d301",
-  "./vendor/mesh-kit/src/save-file.js": "./vendor/mesh-kit/src/save-file.js?h=f98773da6b",
-  "./vendor/mesh-kit/src/stl-reader.js": "./vendor/mesh-kit/src/stl-reader.js?h=a8600c1647",
-  "./vendor/mesh-kit/src/stl-writer.js": "./vendor/mesh-kit/src/stl-writer.js?h=5c5b06ebdd",
-  "./vendor/mesh-kit/src/threemf-package.js": "./vendor/mesh-kit/src/threemf-package.js?h=1a61622e4e",
-  "./vendor/mesh-kit/src/threemf-reader.js": "./vendor/mesh-kit/src/threemf-reader.js?h=8afbe73493",
-  "./vendor/mesh-kit/src/threemf-writer.js": "./vendor/mesh-kit/src/threemf-writer.js?h=80b0f3bee2",
-  "./vendor/mesh-kit/src/transform.js": "./vendor/mesh-kit/src/transform.js?h=a13dd53054",
-  "./vendor/mesh-kit/src/xml-scanner.js": "./vendor/mesh-kit/src/xml-scanner.js?h=00306bca48",
-  "./vendor/mesh-kit/src/zip-reader.js": "./vendor/mesh-kit/src/zip-reader.js?h=1668c14488",
+  "./js/sample.js": "./js/sample.js?h=d4ca15fc65",
+  "./js/viewer.js": "./js/viewer.js?h=17aef79f96",
   "./vendor/support-fins/web/cutout.js": "./vendor/support-fins/web/cutout.js?h=f65c057c08",
   "./vendor/support-fins/web/draw.js": "./vendor/support-fins/web/draw.js?h=bbe6a00695",
   "./vendor/support-fins/web/drawarc.js": "./vendor/support-fins/web/drawarc.js?h=dc15a072ea",
@@ -437,10 +408,11 @@
   "./vendor/support-fins/web/swayhit.js": "./vendor/support-fins/web/swayhit.js?h=226ad6b622",
   "./vendor/support-fins/web/triindex.js": "./vendor/support-fins/web/triindex.js?h=cd2e15f60d",
   "./vendor/support-fins/web/vendor/clipper-lib-6.4.2/clipper.js": "./vendor/support-fins/web/vendor/clipper-lib-6.4.2/clipper.js?h=c75977ab8b",
-  "./vendor/three-addons/TransformControls.js": "./vendor/three-addons/TransformControls.js?h=688dc09524"
+  "./vendor/three-addons/TransformControls.js": "./vendor/three-addons/TransformControls.js?h=a6cb455d65"
  }
 }
 </script>
 <script type="module" src="./js/app.js?h=82cf6d3604"></script>
+<script src="../mesh-kit/site/nav.js" defer></script>
 </body>
 </html>

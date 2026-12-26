@@ -1,5 +1,5 @@
 /** Small models built in code, so the tests need no binary files. */
-import { zipSync } from '../vendor/mesh-kit/lib/fflate.js';
+import { zipSync } from '../../mesh-kit/v0.7.1/lib/fflate.js';
 
 const enc = new TextEncoder();
 
