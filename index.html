@@ -7,7 +7,7 @@
 <meta name="claude:search" content="A browser tool for 3D printing that opens STL and 3MF models, shows them on a printer bed with an overhang heat map, finds sideways holes and reshapes them as teardrops or diamonds, suggests the best orientation, and saves the model again without losing 3MF colors or slicer settings. Dark and parchment themes. Similar to a slicer preview or a printability checker.">
 <meta name="description" content="Find the parts of an STL or 3MF model that print badly and fix them for the way you'll use the part. Runs in your browser; nothing is uploaded.">
 <link rel="stylesheet" href="../mesh-kit/site/theme.css">
-<link rel="stylesheet" href="css/app.css?v=0.6.2">
+<link rel="stylesheet" href="css/app.css?v=0.6.3">
 </head>
 <body>
 <header class="topbar">
@@ -15,7 +15,7 @@
   <div class="brand">
     <span class="logo" aria-hidden="true"></span>
     <div>
-      <h1>PrintOptimizer</h1>
+      <h1>PrintOptimizer <span class="tool-pills" data-tool-pills></span></h1>
       <p class="tagline">Make any model print better. Runs in your browser; nothing is uploaded.</p>
     </div>
   </div>
@@ -249,7 +249,7 @@
 </main>
 
 <footer class="footer">
-  <span>PrintOptimizer <span id="version"></span></span>
+  <span data-site-version data-name="PrintOptimizer" data-version="0.6.1" data-updated="2026-12-27T16:15:00Z"></span>
   <span>Design-for-printing techniques credited to Slant 3D and others, listed under How it works.</span>
   <a href="https://github.com/Drgn-Lrd/PrintOptimizer" rel="noopener">Source (GPL-3.0)</a>
 </footer>
@@ -317,7 +317,7 @@
 <script type="importmap" id="module-versions">
 {
  "imports": {
-  "./js/app.js": "./js/app.js?h=b081b7d496",
+  "./js/app.js": "./js/app.js?h=01313653d8",
   "./js/colors.js": "./js/colors.js?h=3173196a2f",
   "./js/fin-work.js": "./js/fin-work.js?h=f9167bb116",
   "./js/fin-worker.js": "./js/fin-worker.js?h=1d14678209",
@@ -414,5 +414,6 @@
 </script>
 <script type="module" src="./js/app.js?h=82cf6d3604"></script>
 <script src="../mesh-kit/site/nav.js" defer></script>
+<script src="../mesh-kit/site/version.js" defer></script>
 </body>
 </html>

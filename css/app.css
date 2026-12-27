@@ -177,3 +177,4 @@ body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow
 
 /* The shared Drgn_Lrd tools menu (from mesh-kit/site/nav.js) gets its own row above the brand. */
 .topbar > .site-nav { flex-basis: 100%; margin: -.35rem 0 -.25rem -.6rem; }
+.brand h1 .tool-pills { margin-left: .4rem; }

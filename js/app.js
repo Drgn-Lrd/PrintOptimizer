@@ -33,7 +33,7 @@ import { weldSoup } from '../../mesh-kit/v0.7.1/src/threemf-package.js';
 /** @typedef {import('./hole-work.js').FoundHole} FoundHole */
 /** @typedef {import('./hole-work.js').FixShape} FixShape */
 
-export const VERSION = '0.6.0';
+export const VERSION = '0.6.1';
 
 /**
  * @typedef {object} PlateView
@@ -2064,7 +2064,6 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-$('version').textContent = `v${VERSION}`;
 renderProfile();
 renderFits();
 viewer.setBed(state.profile.bedX, state.profile.bedY, state.profile.bedZ);
