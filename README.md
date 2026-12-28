@@ -45,6 +45,12 @@ endorsed by Slant 3D.
   set by side and sliders, it adds a snap-fit latch arm (its length worked out from how far your filament can bend),
   the window a latch hook catches in, a bolt clearance hole, a nut trap or a heat-set insert pocket, shaped for the
   way the part sits.
+- Deeper checks, on the plate as it sits: side walls thinner than two nozzle widths and floors thinner than two
+  layers (thickened on the sides with room, so a gap beside the wall isn't closed), small posts that will wobble or
+  snap, flat ceilings wider than the Longest bridge, sharp inside corners (rounded, or filled at 45 degrees under a
+  ceiling), and snap-fit latch arms already in the model: whether the arm lies along the layers, how far the hook
+  stretches the root against the filament's limit, the hook's lead-in (cut one on a square hook) and a sharp root
+  (round it). An object's parts are checked together, so a label or inlay part doesn't read as a thin wall.
 - Undo and Redo (Ctrl+Z, Ctrl+Y) for every turn, tilt and change to the mesh.
 - If the browser can't draw 3D (WebGL off), every check, fix and export still works.
 - Checks: overhangs past the limit, bed contact, watertight mesh, fits the bed. Short flat ceilings that
@@ -73,7 +79,7 @@ Milestones:
 5. Fits and clearances, with a calibration print (done)
 6. Replace the hardware (done)
 7. Feature library (done)
-8. Deeper checks
+8. Deeper checks (done)
 9. Release polish, then STEP import
 
 ## Running it
@@ -92,13 +98,14 @@ any local web server (browsers block JavaScript modules opened straight from a f
 | `js/hole-work.js` | Finding sideways holes, what each is for, and cutting the new shapes |
 | `js/fit-work.js` | The gap table, pins and joints, gaps between parts, and the fit test print |
 | `js/hardware-work.js` | Bolt joints, what replaces each one, the hardware count, and the printed hardware 3MF |
+| `js/check-work.js` | Deeper checks on a loaded model, one object at a time as it sits, and their fixes |
 | `js/feature-work.js` | The feature library on a loaded model: splits with joints and features at a point, in print coordinates |
 | `js/sample.js` | The built-in sample bracket |
 | `js/fin-work.js`, `js/fin-worker.js` | Fins, bed pads and the strength check, through support-fins |
 | `vendor/three-addons/` | three.js TransformControls (MIT), for the turning rings |
 | `vendor/support-fins/` | The [support-fins](https://github.com/gittrahan/support-fins) engine by gittrahan, MIT, copied unchanged (see its README) |
 | `js/load-worker.js` | Reads files in the background |
-| `../mesh-kit/v0.8.0/` | Not in this repo: [mesh-kit](https://github.com/Drgn-Lrd/mesh-kit), the shared code, served once at drgn-lrd.github.io/mesh-kit/. PrintOptimizer loads the frozen v0.8.0 release, and the shared menu and colors from `mesh-kit/site/`. |
+| `../mesh-kit/v0.9.0/` | Not in this repo: [mesh-kit](https://github.com/Drgn-Lrd/mesh-kit), the shared code, served once at drgn-lrd.github.io/mesh-kit/. PrintOptimizer loads the frozen v0.9.0 release, and the shared menu and colors from `mesh-kit/site/`. |
 | `tests/` | `node tests/run.mjs` |
 | `tools/stamp-imports.mjs` | Run after changing any module: updates the import map in `index.html`, so browsers fetch changed modules fresh after an update |
 
@@ -110,8 +117,8 @@ support-fins' Clipper library is under the Boost Software License.
 ## Shared code and working locally
 
 PrintOptimizer doesn't keep its own copy of mesh-kit. It loads it from the same site, at
-`drgn-lrd.github.io/mesh-kit/v0.8.0/`, by relative path (`../../mesh-kit/v0.8.0/...` from `js/`). To move to a newer
-mesh-kit release, change `v0.8.0` in those paths and run the tests.
+`drgn-lrd.github.io/mesh-kit/v0.9.0/`, by relative path (`../../mesh-kit/v0.9.0/...` from `js/`). To move to a newer
+mesh-kit release, change `v0.9.0` in those paths and run the tests.
 
 To run the tests or try it locally, clone mesh-kit next to this repo (`some-folder/mesh-kit` and
 `some-folder/PrintOptimizer`), then run `node tests/run.mjs` here, or serve `some-folder/` and open `/PrintOptimizer/`.

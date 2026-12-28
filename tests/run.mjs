@@ -2,23 +2,23 @@
  * PrintOptimizer tests (the parts that don't need a browser). Run with:
  *   node tests/run.mjs
  */
-import { blobSource } from '../../mesh-kit/v0.8.0/src/byte-source.js';
-import { loadModel } from '../../mesh-kit/v0.8.0/src/model-loader.js';
-import { writeStl } from '../../mesh-kit/v0.8.0/src/stl-writer.js';
-import { openPackage, writePackageWithTransforms } from '../../mesh-kit/v0.8.0/src/threemf-package.js';
-import { write3mf } from '../../mesh-kit/v0.8.0/src/threemf-writer.js';
-import { analyzeOverhangs } from '../../mesh-kit/v0.8.0/src/overhang.js';
+import { blobSource } from '../../mesh-kit/v0.9.0/src/byte-source.js';
+import { loadModel } from '../../mesh-kit/v0.9.0/src/model-loader.js';
+import { writeStl } from '../../mesh-kit/v0.9.0/src/stl-writer.js';
+import { openPackage, writePackageWithTransforms } from '../../mesh-kit/v0.9.0/src/threemf-package.js';
+import { write3mf } from '../../mesh-kit/v0.9.0/src/threemf-writer.js';
+import { analyzeOverhangs } from '../../mesh-kit/v0.9.0/src/overhang.js';
 import { Placement } from '../js/placement.js';
 import { makeSample } from '../js/sample.js';
 import { boxMesh, orcaStyle3mf, twoPlate3mf } from './fixtures.js';
-import { plateShift } from '../../mesh-kit/v0.8.0/src/plates.js';
+import { plateShift } from '../../mesh-kit/v0.9.0/src/plates.js';
 import { makeSampleWithHoles } from '../js/sample.js';
 import { findAllHoles, upOf, holeStatus, applyHoleFixes, matchingHoles, sizeOptions, bottomEdges, chamferBottoms, leadInSize } from '../js/hole-work.js';
-import { invert12, transformPositions, mul12 } from '../../mesh-kit/v0.8.0/src/transform.js';
+import { invert12, transformPositions, mul12 } from '../../mesh-kit/v0.9.0/src/transform.js';
 import { buildFinsFor, strengthVerdict, strongestPose } from '../js/fin-work.js';
-import { weldSoup } from '../../mesh-kit/v0.8.0/src/threemf-package.js';
+import { weldSoup } from '../../mesh-kit/v0.9.0/src/threemf-package.js';
 import { findAllPins, jointsOn, widenHoles, closeParts, testPrint3mf, loadGaps, freePins } from '../js/fit-work.js';
-import { loadManifold } from '../../mesh-kit/v0.8.0/src/csg.js';
+import { loadManifold } from '../../mesh-kit/v0.9.0/src/csg.js';
 import { jointsOnPlate, jointForHole, choicesFor, hardwareCount, hardware3mf, boltLength } from '../js/hardware-work.js';
 globalThis.localStorage ??= /** @type {any} */ ({ getItem: () => null, setItem() {} });
 
@@ -337,7 +337,7 @@ await test('milestone 6: a bolt joint through two parts gets a printed bolt and 
 
 await test('milestone 7: split the sample with pins and add a latch, with paint kept and undo-ready copies', async () => {
   const { splitInPrint, featureInPrint, pointOnSide, partBounds, cutFace } = await import('../js/feature-work.js');
-  const { DEFAULT_GAPS } = await import('../../mesh-kit/v0.8.0/src/fits.js');
+  const { DEFAULT_GAPS } = await import('../../mesh-kit/v0.9.0/src/fits.js');
   const model = await makeSampleWithHoles();
   const pl = new Placement(model, { bedX: 270, bedY: 270 });
   const mat = pl.mats[0];
@@ -355,6 +355,34 @@ await test('milestone 7: split the sample with pins and add a latch, with paint 
   assert(!!p && p.normal[0] > 0.9, 'a point on the right side ' + JSON.stringify(p));
   const f = await featureInPrint(model, 0, mat, { kind: 'latch', point: /** @type {any} */ (p).point, normal: /** @type {any} */ (p).normal, material: 'PLA', often: 'sometimes' }, new Map());
   assert(f.volumeChange > 50 && f.info.sizes.length === 12.5, 'latch arm added ' + JSON.stringify(f.info.sizes));
+});
+
+await test('milestone 8: deeper checks on the sample, and fixes that Undo can take back', async () => {
+  const { checkInPrint, modelFaces, roundInPrint, thickenInPrint, thickenPlan } = await import('../js/check-work.js');
+  const model = await makeSampleWithHoles();
+  const pl = new Placement(model, { bedX: 270, bedY: 270 });
+  const c = await checkInPrint(model, 0, pl.mats[0], { nozzle: 0.4, layer: 0.2, bridge: 15 });
+  assert(!c.r.thin.length && !c.r.posts.length && !c.r.bridges.length, 'the sample bracket has no thin walls, posts or long bridges');
+  const k = c.r.corners.find((q) => q.angle === 90 && q.length >= 5);
+  assert(!!k, 'it has a square inside corner ' + JSON.stringify(c.r.corners.map((q) => [q.angle, q.length])));
+  const faces = modelFaces(model, c, /** @type {any} */ (k).faces);
+  assert(faces.length && faces.every((f) => f >= 0 && f < model.parts[0].faceCount), 'its faces map back to the model');
+  const res = await roundInPrint(model, c, [/** @type {any} */ (k)], 1, pl.mats[0], new Map());
+  assert(res.info.done === 1 && res.volumeChange > 0 && res.model !== model, 'rounded ' + JSON.stringify(res.info));
+  const again = await checkInPrint(res.model, 0, pl.mats[0], { nozzle: 0.4, layer: 0.2, bridge: 15 });
+  assert(again.r.corners.filter((q) => q.angle === 90 && q.length >= 5).length < c.r.corners.filter((q) => q.angle === 90 && q.length >= 5).length, 'one fewer sharp corner');
+  // a short bridge limit finds the sample's ceilings, and a thin fin added to it gets thickened
+  const fin = await (await import('../js/feature-work.js')).editInPrint(model, 0, pl.mats[0], new Map(), (wasm, solid) => {
+    const b = solid.boundingBox();
+    const plate = wasm.Manifold.cube([0.5, 10, 6]).translate([b.min[0] + 2, (b.min[1] + b.max[1]) / 2 - 5, b.max[2] - 0.5]);
+    return { solid: solid.add(plate), info: null };
+  });
+  const cf = await checkInPrint(fin.model, 0, pl.mats[0], { nozzle: 0.4, layer: 0.2, bridge: 15 });
+  const spot = cf.r.thin.find((s) => Math.abs(s.thinnest - 0.5) < 0.02);
+  assert(!!spot && thickenPlan(/** @type {any} */ (spot)).ok, 'the 0.5 mm fin is found ' + JSON.stringify(cf.r.thin.map((s) => [s.thinnest, s.area])));
+  const th = await thickenInPrint(fin.model, cf, [/** @type {any} */ (spot)], pl.mats[0], fin.origins);
+  const after = await checkInPrint(th.model, 0, pl.mats[0], { nozzle: 0.4, layer: 0.2, bridge: 15 });
+  assert(!after.r.thin.some((s) => s.area > 20), 'thickened ' + JSON.stringify(after.r.thin.map((s) => [s.thinnest, s.area])));
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

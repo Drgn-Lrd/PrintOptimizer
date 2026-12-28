@@ -11,32 +11,33 @@ import { makeSampleWithHoles } from './sample.js';
 import { overhangColors, paintColors, plainColors, markFaces } from './colors.js';
 import { findAllHoles, holesInPart, upOf, tiltOf, holeStatus, matchingHoles, applyHoleFixes, sizeOptions, PURPOSES, SHAPE_INFO, leadInSize, findAllCounterbores, bridgeCounterbores, bottomEdges, chamferBottoms } from './hole-work.js';
 import { loadGaps, saveGaps, isTuned, FIT_FOR_PURPOSE, guessPin, findAllPins, jointsOn, widenHoles, chamferPins, freePins, closeParts, testPrint3mf, FITS, fitLabel, holeDiameterFor, gapLabel, gapsFromTest } from './fit-work.js';
-import { calibrationHoleGaps, RING_GAPS } from '../../mesh-kit/v0.8.0/src/fits.js';
+import { calibrationHoleGaps, RING_GAPS } from '../../mesh-kit/v0.9.0/src/fits.js';
 import { jointsOnPlate, jointForHole, choicesFor, hardwareCount, hardware3mf, recommendHardware, boltLength, CHOICES, METRIC, CLEARANCE as BOLT_CLEARANCE } from './hardware-work.js';
 import { splitInPrint, featureInPrint, pointOnSide, partBounds, partInPrint, cutFace, latchSize, INSERTS, SIDES } from './feature-work.js';
-import { wallThickness } from '../../mesh-kit/v0.8.0/src/features.js';
-import { partOfFace } from '../../mesh-kit/v0.8.0/src/model-data.js';
-import { analyzeOverhangs } from '../../mesh-kit/v0.8.0/src/overhang.js';
-import { suggestOrientations } from '../../mesh-kit/v0.8.0/src/orientation.js';
-import { buildVertexFaces, buildNeighbors } from '../../mesh-kit/v0.8.0/src/mesh-topology.js';
-import { writeStl } from '../../mesh-kit/v0.8.0/src/stl-writer.js';
-import { write3mf } from '../../mesh-kit/v0.8.0/src/threemf-writer.js';
-import { openPackage, writePackageWithTransforms } from '../../mesh-kit/v0.8.0/src/threemf-package.js';
-import { loadModel } from '../../mesh-kit/v0.8.0/src/model-loader.js';
-import { blobSource } from '../../mesh-kit/v0.8.0/src/byte-source.js';
-import { saveBlob } from '../../mesh-kit/v0.8.0/src/save-file.js';
-import { SUBDIV } from '../../mesh-kit/v0.8.0/src/model-data.js';
-import { plateShift } from '../../mesh-kit/v0.8.0/src/plates.js';
-import { mul12, translation12, invert12, transformPositions, rotationBetween, apply12 } from '../../mesh-kit/v0.8.0/src/transform.js';
-import { weldSoup } from '../../mesh-kit/v0.8.0/src/threemf-package.js';
+import { wallThickness } from '../../mesh-kit/v0.9.0/src/features.js';
+import { checkInPrint, modelFaces, thickenPlan, thickenInPrint, roundInPrint, leadInInPrint, strainOf, underCeiling, rootCorner } from './check-work.js';
+import { partOfFace } from '../../mesh-kit/v0.9.0/src/model-data.js';
+import { analyzeOverhangs } from '../../mesh-kit/v0.9.0/src/overhang.js';
+import { suggestOrientations } from '../../mesh-kit/v0.9.0/src/orientation.js';
+import { buildVertexFaces, buildNeighbors } from '../../mesh-kit/v0.9.0/src/mesh-topology.js';
+import { writeStl } from '../../mesh-kit/v0.9.0/src/stl-writer.js';
+import { write3mf } from '../../mesh-kit/v0.9.0/src/threemf-writer.js';
+import { openPackage, writePackageWithTransforms } from '../../mesh-kit/v0.9.0/src/threemf-package.js';
+import { loadModel } from '../../mesh-kit/v0.9.0/src/model-loader.js';
+import { blobSource } from '../../mesh-kit/v0.9.0/src/byte-source.js';
+import { saveBlob } from '../../mesh-kit/v0.9.0/src/save-file.js';
+import { SUBDIV } from '../../mesh-kit/v0.9.0/src/model-data.js';
+import { plateShift } from '../../mesh-kit/v0.9.0/src/plates.js';
+import { mul12, translation12, invert12, transformPositions, rotationBetween, apply12 } from '../../mesh-kit/v0.9.0/src/transform.js';
+import { weldSoup } from '../../mesh-kit/v0.9.0/src/threemf-package.js';
 
-/** @typedef {import('../../mesh-kit/v0.8.0/src/model-data.js').ModelData} ModelData */
-/** @typedef {import('../../mesh-kit/v0.8.0/src/overhang.js').OverhangResult} OverhangResult */
-/** @typedef {import('../../mesh-kit/v0.8.0/src/orientation.js').OrientationCandidate} OrientationCandidate */
+/** @typedef {import('../../mesh-kit/v0.9.0/src/model-data.js').ModelData} ModelData */
+/** @typedef {import('../../mesh-kit/v0.9.0/src/overhang.js').OverhangResult} OverhangResult */
+/** @typedef {import('../../mesh-kit/v0.9.0/src/orientation.js').OrientationCandidate} OrientationCandidate */
 /** @typedef {import('./hole-work.js').FoundHole} FoundHole */
 /** @typedef {import('./hole-work.js').FixShape} FixShape */
 
-export const VERSION = '0.7.0';
+export const VERSION = '0.8.0';
 
 /**
  * @typedef {object} PlateView
@@ -108,7 +109,23 @@ const state = {
   busy: false,
   /** the feature library's settings and the point a feature goes at */
   ft: newFeatureState(),
+  /** deeper checks: results per object, what they were run on, and what is shown */
+  dc: newCheckState(),
 };
+
+/** Deeper check results, as they start for each model. */
+function newCheckState() {
+  return {
+    key: '',
+    /** @type {import('./check-work.js').ObjectChecks[]} */
+    results: [],
+    /** @type {{ object: number, faces: number[], point?: number[] } | null} */
+    show: null,
+    radius: 1,
+    often: /** @type {'once' | 'sometimes' | 'often'} */ ('sometimes'),
+    running: false,
+  };
+}
 
 /** Feature library settings, as they start for each model. */
 function newFeatureState() {
@@ -117,13 +134,13 @@ function newFeatureState() {
     axis: /** @type {'x' | 'y' | 'z'} */ ('z'),
     /** @type {number | null} */
     at: null,
-    joint: /** @type {import('../../mesh-kit/v0.8.0/src/features.js').JointKind} */ ('pins'),
+    joint: /** @type {import('../../mesh-kit/v0.9.0/src/features.js').JointKind} */ ('pins'),
     fit: /** @type {'press' | 'snug' | 'slide'} */ ('snug'),
     pin: 'auto',
     stop: true,
     edge: '+y',
     hingePin: '1.75',
-    kind: /** @type {import('../../mesh-kit/v0.8.0/src/features.js').FeatureKind} */ ('latch'),
+    kind: /** @type {import('../../mesh-kit/v0.9.0/src/features.js').FeatureKind} */ ('latch'),
     size: 'M3',
     often: /** @type {'once' | 'sometimes' | 'often'} */ ('sometimes'),
     hook: 1,
@@ -277,6 +294,7 @@ function showModel(model, file) {
   state.hw = new Map();
   state.hwHoles = [];
   state.ft = newFeatureState();
+  state.dc = newCheckState();
   state.gapCheck = null;
   state.selHole = null;
   buildPlates();
@@ -424,6 +442,7 @@ function refresh() {
   renderFits();
   renderHardware();
   renderFeatures();
+  renderChecks();
   renderViewButtons();
   for (const el of document.querySelectorAll('[data-needs-model]')) /** @type {HTMLButtonElement} */ (el).disabled = state.busy;
 }
@@ -440,10 +459,13 @@ function recolor() {
       const base = m.parts[sel.part].firstFace - r.f0;
       markFaces(c, sel.hole.faces.map((f) => f + base));
     }
+    const dcs = state.dc.show;
+    if (dcs && dcs.object === i && checksCurrent()) markFaces(c, dcs.faces);
     viewer.setFaceColors(i, c);
   });
   $('legend').hidden = state.view !== 'overhang';
-  $('legend-sel').hidden = !selectedHole();
+  $('legend-sel').hidden = !selectedHole() && !(state.dc.show && checksCurrent());
+  $('legend-sel-text').textContent = selectedHole() ? 'Selected hole' : 'Selected check';
   $('legend-limit').textContent = `${state.profile.overhang}°`;
 }
 
@@ -510,6 +532,7 @@ function renderFindings(world) {
   if (o.area.near > 1) {
     items.push({ kind: 'wip', title: 'Close to the limit', value: area(o.area.near), detail: `Within 10° of your ${p.overhang}° limit. These usually print, with a rougher underside.`, action: 'show-overhang' });
   }
+  items.push(checksFinding());
   items.push({
     kind: o.area.bed < 25 ? 'warn' : o.area.bed < 150 ? 'wip' : 'ok',
     title: 'Flat on the bed',
@@ -549,7 +572,7 @@ function renderFindings(world) {
       (it) => `<li class="finding ${it.kind}">
         <div class="finding-head"><span class="dot ${it.kind}" aria-hidden="true"></span><span class="finding-title">${esc(it.title)}</span><span class="mk-chip ${it.kind}">${esc(it.value)}</span></div>
         <p>${esc(it.detail)}</p>
-        ${it.action ? `<button class="link-btn" data-action="${it.action}">${it.action === 'show-paint' ? 'Show the colors' : it.action === 'show-holes' ? 'Go to the first one' : 'Show on the model'}</button>` : ''}
+        ${it.action ? `<button class="link-btn" data-action="${it.action}">${it.action === 'show-paint' ? 'Show the colors' : it.action === 'show-holes' ? 'Go to the first one' : it.action === 'show-checks' ? 'Go to Deeper checks' : 'Show on the model'}</button>` : ''}
       </li>`,
     )
     .join('');
@@ -557,6 +580,336 @@ function renderFindings(world) {
   warn.hidden = m.warnings.length === 0;
   warn.innerHTML = m.warnings.length ? `<h3>Notes from reading the file</h3><ul>${m.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : '';
 }
+
+// ---------- deeper checks ----------
+
+/** What the checks depend on: the model, the poses of the objects on this plate, and the printer. */
+function checkKey() {
+  const pl = state.placement;
+  const plate = state.plates[state.plate];
+  if (!state.model || !pl || !plate) return '';
+  const p = state.profile;
+  return JSON.stringify([state.modelRev, state.plate, plate.objects.map((i) => Array.from(pl.mats[i], (v) => Math.round(v * 1e4))), p.nozzle, p.layer, p.bridge]);
+}
+
+/** The checks on show still match the model as it sits. */
+function checksCurrent() {
+  return !!state.dc.key && state.dc.key === checkKey();
+}
+
+/** Counts across the plate's checked objects. */
+function checkCounts() {
+  let thin = 0, gone = 0, posts = 0, corners = 0, bridges = 0, arms = 0, armIssues = 0;
+  for (const c of state.dc.results) {
+    thin += c.r.thin.length;
+    gone += c.r.thin.filter((s) => s.severity === 'gone').length;
+    posts += c.r.posts.length;
+    corners += c.r.corners.filter((k) => k.length >= 5).length;
+    bridges += c.r.bridges.length;
+    arms += c.r.arms.length;
+    armIssues += c.r.arms.filter((a) => armIssuesOf(c, a).length).length;
+  }
+  return { thin, gone, posts, corners, bridges, arms, armIssues };
+}
+
+/** @returns {{ kind: 'ok' | 'wip' | 'warn', title: string, value: string, detail: string, action?: string }} */
+function checksFinding() {
+  if (!checksCurrent()) {
+    return {
+      kind: 'wip',
+      title: 'Deeper checks',
+      value: state.dc.key ? 'Out of date' : 'Not run',
+      detail: state.dc.key ? 'The part has turned or changed since the checks ran. Run them again under Deeper checks.' : 'Thin walls, small posts, sharp inside corners, long bridges and latch arms. Run them under Deeper checks.',
+      action: 'show-checks',
+    };
+  }
+  const n = checkCounts();
+  const bad = n.gone + n.bridges + n.armIssues;
+  const soft = n.thin - n.gone + n.posts;
+  if (!bad && !soft) {
+    return {
+      kind: 'ok',
+      title: 'Deeper checks',
+      value: 'All clear',
+      detail: `No thin walls, small posts, long bridges or latch problems${n.arms ? ` (${n.arms === 1 ? 'the latch arm checks out' : `all ${n.arms} latch arms check out`})` : ''}.${n.corners ? ` ${n.corners === 1 ? 'One sharp inside corner' : `${n.corners} sharp inside corners`} could be rounded for strength.` : ''}`,
+      action: 'show-checks',
+    };
+  }
+  const parts = [];
+  if (n.thin) parts.push(`${n.thin} thin wall${n.thin === 1 ? '' : 's'}`);
+  if (n.posts) parts.push(`${n.posts} small post${n.posts === 1 ? '' : 's'}`);
+  if (n.bridges) parts.push(`${n.bridges} long bridge${n.bridges === 1 ? '' : 's'}`);
+  if (n.armIssues) parts.push(`${n.armIssues} latch arm${n.armIssues === 1 ? '' : 's'} to fix`);
+  if (n.corners) parts.push(`${n.corners} sharp inside corner${n.corners === 1 ? '' : 's'}`);
+  return {
+    kind: bad ? 'warn' : 'wip',
+    title: 'Deeper checks',
+    value: `${bad + soft} to look at`,
+    detail: `Found ${listText(parts)}.`,
+    action: 'show-checks',
+  };
+}
+
+/** @param {string[]} a */
+function listText(a) {
+  return a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`;
+}
+
+/** What's wrong with a latch arm, in short. */
+function armIssuesOf(/** @type {import('./check-work.js').ObjectChecks} */ c, /** @type {import('./check-work.js').LatchArm} */ a) {
+  const out = [];
+  if (a.standsUp) out.push('layers');
+  if (a.hook && !strainOf(a, state.profile.material, state.dc.often).ok) out.push('strain');
+  if (a.hook && a.leadIn > 60) out.push('lead');
+  if (rootCorner(a, c.r.corners)) out.push('root');
+  return out;
+}
+
+async function runChecks() {
+  const m = state.model;
+  const pl = state.placement;
+  const plate = state.plates[state.plate];
+  if (!m || !pl || !plate || state.busy) return;
+  setBusy(true, 'Running the deeper checks');
+  try {
+    /** @type {import('./check-work.js').ObjectChecks[]} */
+    const results = [];
+    for (const oi of plate.objects) {
+      $('busy-label').textContent = `Checking ${m.objects[oi].name}`;
+      await new Promise((r) => setTimeout(r, 0));
+      results.push(await checkInPrint(m, oi, pl.mats[oi], state.profile));
+    }
+    state.dc.results = results;
+    state.dc.key = checkKey();
+    state.dc.show = null;
+  } catch (e) {
+    toast(`The checks couldn't run: ${e instanceof Error ? e.message : e}`, 'warn');
+  } finally {
+    setBusy(false);
+  }
+  refresh();
+}
+
+/**
+ * @param {number} ci index into the results
+ * @param {number[]} faces checked triangles
+ * @param {number[]} [point]
+ */
+function showCheck(ci, faces, point) {
+  const m = /** @type {ModelData} */ (state.model);
+  const c = state.dc.results[ci];
+  state.dc.show = { object: c.object, faces: modelFaces(m, c, faces), point: point ? toScene(c.object, point) : undefined };
+  state.ft.showMarker = false;
+  state.view = 'overhang';
+  viewer.setMarker(state.dc.show.point ?? null);
+  recolor();
+  renderViewButtons();
+}
+
+const fmt1 = (/** @type {number} */ v) => (Math.round(v * 10) / 10).toString();
+const fmt2 = (/** @type {number} */ v) => (Math.round(v * 100) / 100).toString();
+
+function renderChecks() {
+  const box = $('dc-results');
+  const sum = $('dc-summary');
+  const m = state.model;
+  const p = state.profile;
+  if (!m) {
+    box.innerHTML = '';
+    return;
+  }
+  if (!checksCurrent()) {
+    if (!state.dc.key) sum.textContent = `Thin walls under ${fmt2(2 * p.nozzle)} mm (two ${p.nozzle} mm nozzle widths), small posts that wobble or snap, sharp inside corners, ceilings wider than your ${p.bridge} mm Longest bridge, and latch arms already in the model. They check the plate on show, as it sits.`;
+    else sum.textContent = 'The part has turned or changed, or the printer settings changed, since the checks ran. Run them again to see where things stand now.';
+    $('btn-dc-run').textContent = state.dc.key ? 'Run them again' : 'Run the checks';
+    box.innerHTML = '';
+    if (state.dc.show) { state.dc.show = null; viewer.setMarker(null); }
+    return;
+  }
+  $('btn-dc-run').textContent = 'Run them again';
+  const multi = state.dc.results.length > 1;
+  const name = (/** @type {number} */ oi) => (multi ? `${esc(m.objects[oi].name)}: ` : '');
+  const n = checkCounts();
+  sum.textContent = n.thin + n.posts + n.bridges + n.armIssues + n.corners ? 'Show puts each one on the model. Fixes add to or cut the part, and Undo takes any of them back.' : 'Nothing to fix here.';
+  /** @type {string[]} */
+  const html = [];
+  const row = (/** @type {string} */ kind, /** @type {string} */ text, /** @type {string} */ buttons) => `<li class="dc-row ${kind}"><span class="dot ${kind}" aria-hidden="true"></span><span class="dc-text">${text}</span><span class="dc-btns">${buttons}</span></li>`;
+  const btn = (/** @type {string} */ act, /** @type {string} */ label, /** @type {string} */ data, primary = false, disabled = false) => `<button class="mk-btn small${primary ? ' primary' : ''}" data-dc="${act}" ${data}${disabled ? ' disabled' : ''}>${label}</button>`;
+
+  // thin walls
+  const thinRows = [];
+  let canAll = 0;
+  state.dc.results.forEach((c, ci) => c.r.thin.forEach((s, si) => {
+    const plan = thickenPlan(s);
+    if (plan.ok) canAll++;
+    const size = s.typical - s.thinnest >= 0.05 ? `${fmt2(s.thinnest)} to ${fmt2(s.typical)} mm` : `${fmt2(s.thinnest)} mm`;
+    const what = s.kind === 'side' ? `${size} side wall` : `${size} floor or roof`;
+    const why = s.kind === 'side'
+      ? s.severity === 'gone' ? `thinner than the ${p.nozzle} mm nozzle, so the slicer may leave it out` : 'only one line thick, so it prints weak'
+      : s.severity === 'gone' ? `thinner than one ${p.layer} mm layer, so it may not print at all` : 'only one layer thick, so it prints weak';
+    thinRows.push(row(s.severity === 'gone' ? 'warn' : 'wip', `${name(c.object)}<b>${what}</b>, ${fmt1(s.area)} mm², ${why}.${plan.ok ? '' : ' No room to thicken it without closing the gap beside it.'}`,
+      btn('show-thin', 'Show', `data-c="${ci}" data-i="${si}"`) + btn('thicken', `Thicken to ${fmt2(s.target)} mm`, `data-c="${ci}" data-i="${si}"`, false, !plan.ok)));
+  }));
+  html.push(`<h3 class="subhead">Thin walls</h3>`);
+  html.push(thinRows.length ? `<ul class="dc-list">${thinRows.slice(0, 8).join('')}</ul>${thinRows.length > 8 ? `<p class="mk-muted small">And ${thinRows.length - 8} more.</p>` : ''}${canAll > 1 ? `<div class="btn-row">${btn('thicken-all', `Thicken all ${canAll}`, '', true)}</div>` : ''}<p class="mk-muted small">Thickening grows the wall out on both sides, or one side where the other sits on the bed or close to another wall, so check any fit it touches.</p>` : `<p class="mk-muted small">None under ${fmt2(2 * p.nozzle)} mm.</p>`);
+
+  // small posts
+  const postRows = [];
+  state.dc.results.forEach((c, ci) => c.r.posts.forEach((q, qi) => {
+    postRows.push(row('wip', `${name(c.object)}<b>${fmt1(q.width)} mm post, ${fmt1(q.height)} mm tall</b>, starting ${fmt1(q.z0 - c.bedZ)} mm up.`, btn('show-post', 'Show', `data-c="${ci}" data-i="${qi}"`)));
+  }));
+  html.push(`<h3 class="subhead">Small posts</h3>`);
+  html.push(postRows.length ? `<ul class="dc-list">${postRows.join('')}</ul><p class="mk-muted small">Tall and thin, so it can wobble as the nozzle passes and snap along a layer. Make it wider if you can, print it slower or with a brim, or print it lying down as its own part.</p>` : '<p class="mk-muted small">None that will wobble.</p>');
+
+  // long bridges
+  const brRows = [];
+  state.dc.results.forEach((c, ci) => c.r.bridges.forEach((b, bi) => {
+    brRows.push(row('warn', `${name(c.object)}<b>${fmt1(b.width)} mm across</b>, ${fmt1(b.z - c.bedZ)} mm up, ${fmt1(b.area)} mm².`, btn('show-bridge', 'Show', `data-c="${ci}" data-i="${bi}"`)));
+  }));
+  html.push(`<h3 class="subhead">Long bridges</h3>`);
+  html.push(brRows.length ? `<ul class="dc-list">${brRows.join('')}</ul><p class="mk-muted small">Flat ceilings wider than your ${p.bridge} mm Longest bridge sag in the middle. Turn the part, add support under them in the slicer, or split the part at that height under Feature library.</p>` : `<p class="mk-muted small">Every flat ceiling is within your ${p.bridge} mm Longest bridge.</p>`);
+
+  // latch arms
+  const armRows = [];
+  state.dc.results.forEach((c, ci) => c.r.arms.forEach((a, ai) => {
+    const issues = armIssuesOf(c, a);
+    const st = a.hook ? strainOf(a, p.material, state.dc.often) : null;
+    const lines = [];
+    lines.push(a.standsUp ? `<span class="ft-warn">Stands up as the part sits, so it would snap along a layer. Turn the part so the arm lies flat.</span>` : 'Lies along the layers.');
+    if (!a.hook) lines.push('No hook found near the tip, so the stretch couldn’t be checked.');
+    else if (st) {
+      const pct = (/** @type {number} */ v) => `${(Math.round(v * 1000) / 10).toFixed(1)}%`;
+      lines.push(st.ok ? `A ${fmt2(a.hook)} mm hook stretches the root ${pct(st.strain)}; ${p.material} takes ${pct(st.allowed)} for a latch opened ${state.dc.often === 'once' ? 'once' : state.dc.often}.`
+        : `<span class="ft-warn">A ${fmt2(a.hook)} mm hook stretches the root ${pct(st.strain)}, past the ${pct(st.allowed)} ${p.material} takes, so it may crack. Make the arm at least ${fmt1(st.needLength)} mm long or no thicker than ${fmt1(st.maxThickness)} mm.</span>`);
+      lines.push(a.leadIn > 60 ? `<span class="ft-warn">The hook’s front is square, so it butts into the catch.</span>` : `The hook has a ${a.leadIn}° lead-in.`);
+    }
+    const root = rootCorner(a, c.r.corners);
+    lines.push(root ? `<span class="ft-warn">The root is a sharp corner, where arms snap.</span>` : 'The root is rounded or chamfered.');
+    const buttons = btn('show-arm', 'Show', `data-c="${ci}" data-i="${ai}"`)
+      + (a.hook && a.leadIn > 60 ? btn('lead-in', 'Add a lead-in', `data-c="${ci}" data-i="${ai}"`) : '')
+      + (root ? btn('round-root', 'Round the root', `data-c="${ci}" data-i="${ai}"`) : '');
+    armRows.push(row(issues.length ? 'warn' : 'ok', `${name(c.object)}<b>${fmt2(a.thickness)} × ${fmt1(a.length)} mm arm</b>, ${fmt1(a.width)} mm wide.<br>${lines.join('<br>')}`, buttons));
+  }));
+  html.push(`<h3 class="subhead">Latch arms</h3>`);
+  html.push(armRows.length
+    ? `<label class="inline-field">Opened <select id="dc-often" class="mk-input">${[['once', 'once'], ['sometimes', 'sometimes'], ['often', 'often']].map(([v, l]) => `<option value="${v}"${state.dc.often === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label><ul class="dc-list">${armRows.join('')}</ul>`
+    : '<p class="mk-muted small">No snap-fit arms found. The Feature library can add one.</p>');
+
+  // sharp inside corners
+  /** @type {{ ci: number, k: import('./check-work.js').Corner, ki: number }[]} */
+  const long = [];
+  let short = 0;
+  state.dc.results.forEach((c, ci) => c.r.corners.forEach((k, ki) => (k.length >= 5 ? long.push({ ci, k, ki }) : short++)));
+  long.sort((a, b) => b.k.length - a.k.length);
+  html.push(`<h3 class="subhead">Sharp inside corners</h3>`);
+  if (long.length) {
+    const rows = long.slice(0, 8).map(({ ci, k, ki }) => row('wip', `${name(state.dc.results[ci].object)}<b>${k.angle}° corner, ${fmt1(k.length)} mm long</b>${underCeiling(k) ? ', under a ceiling' : ''}.`, btn('show-corner', 'Show', `data-c="${ci}" data-i="${ki}"`) + btn('round-corner', 'Round', `data-c="${ci}" data-i="${ki}"`)));
+    html.push(`<ul class="dc-list">${rows.join('')}</ul>${long.length > 8 ? `<p class="mk-muted small">And ${long.length - 8} more.</p>` : ''}
+      <label class="inline-field">Radius <select id="dc-radius" class="mk-input">${[0.5, 1, 2, 3].map((r) => `<option value="${r}"${state.dc.radius === r ? ' selected' : ''}>${r} mm</option>`).join('')}</select>${btn('round-all', `Round all ${long.length}`, '', false)}</label>
+      <p class="mk-muted small">Stress gathers in a sharp inside corner, so that's where a part cracks under load. A round spreads it. Corners under a ceiling get a straight 45° fill instead, which prints without support. Rounding a pocket's corners makes it a little smaller there, so leave alone any corner something has to sit into. ${short ? `${short} shorter corner${short === 1 ? ' is' : 's are'} left out.` : ''}</p>`);
+  } else html.push(`<p class="mk-muted small">None at least 5 mm long.${short ? ` ${short} shorter one${short === 1 ? ' is' : 's are'} left out.` : ''}</p>`);
+
+  box.innerHTML = html.join('');
+}
+
+/** @param {HTMLElement} b */
+function checkTarget(b) {
+  const ci = Number(b.dataset.c), i = Number(b.dataset.i);
+  return { ci, i, c: state.dc.results[ci] };
+}
+
+/** Run a fix, then the checks again on the changed model. */
+async function checkFix(/** @type {string} */ label, /** @type {string} */ busy, /** @type {() => Promise<any>} */ run, /** @type {(res: any) => string} */ done) {
+  await runEdit(label, busy, run, done);
+  if (state.dc.key && !checksCurrent()) runChecks();
+}
+
+$('btn-dc-run').addEventListener('click', () => runChecks());
+$('dc-results').addEventListener('change', (e) => {
+  const t = /** @type {HTMLSelectElement} */ (e.target);
+  if (t.id === 'dc-radius') state.dc.radius = Number(t.value) || 1;
+  if (t.id === 'dc-often') {
+    state.dc.often = /** @type {any} */ (t.value);
+    refresh();
+  }
+});
+$('dc-results').addEventListener('click', (e) => {
+  const b = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (e.target).closest('[data-dc]'));
+  if (!b || !checksCurrent()) return;
+  const m = /** @type {ModelData} */ (state.model);
+  const pl = /** @type {Placement} */ (state.placement);
+  const act = b.dataset.dc;
+  const { ci, i, c } = checkTarget(b);
+  const mat = c ? pl.mats[c.object] : null;
+  const s = (/** @type {number} */ n, /** @type {string} */ w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const doneMsg = (/** @type {any} */ res, /** @type {string} */ what) => res.info.done ? `${what}${res.info.skipped ? ` ${res.info.skipped === 1 ? 'One spot was' : `${res.info.skipped} spots were`} left alone, where something sits too close.` : ''} Undo takes it back.` : 'Nothing was changed: something sits too close to each spot.';
+  switch (act) {
+    case 'show-thin': return showCheck(ci, c.r.thin[i].sides.flat(), c.r.thin[i].center);
+    case 'show-post': {
+      const q = c.r.posts[i];
+      return showCheck(ci, [], [q.center[0], q.center[1], q.z1]);
+    }
+    case 'show-bridge': return showCheck(ci, c.r.bridges[i].faces);
+    case 'show-arm': return showCheck(ci, c.r.arms[i].faces, c.r.arms[i].root);
+    case 'show-corner': {
+      const k = c.r.corners[i];
+      return showCheck(ci, k.faces, k.p0.map((v, j) => (v + k.p1[j]) / 2));
+    }
+    case 'thicken': {
+      const spot = c.r.thin[i];
+      return checkFix('thicken a thin wall', 'Thickening the wall', () => thickenInPrint(m, c, [spot], /** @type {any} */ (mat), state.origins, partEditable), (res) => doneMsg(res, `Thickened the wall to ${fmt2(spot.target)} mm.`));
+    }
+    case 'thicken-all': {
+      const jobs = state.dc.results.map((cc) => ({ cc, spots: cc.r.thin.filter((sp) => thickenPlan(sp).ok) })).filter((j) => j.spots.length);
+      return checkFix('thicken thin walls', 'Thickening the walls', async () => {
+        let model = m, origins = state.origins, done = 0, skipped = 0;
+        /** @type {number[]} */
+        const parts = [];
+        for (const j of jobs) {
+          // each object's parts are its own, so the others' edits don't move these spots
+          let res;
+          try { res = await thickenInPrint(model, j.cc, j.spots, pl.mats[j.cc.object], origins, partEditable); } catch { skipped++; continue; }
+          model = res.model; origins = res.origins; done += res.info.done; skipped += res.info.skipped; parts.push(...res.parts);
+        }
+        if (!done) throw new Error('something sits too close to each spot, or the parts share their meshes in the 3MF, so nothing was changed.');
+        return { model, origins, parts, info: { done, skipped } };
+      }, (res) => doneMsg(res, `Thickened ${s(res.info.done, 'wall')}.`));
+    }
+    case 'round-corner': {
+      const k = c.r.corners[i];
+      const r = state.dc.radius;
+      return checkFix('round an inside corner', 'Rounding the corner', () => roundInPrint(m, c, [k], r, /** @type {any} */ (mat), state.origins, partEditable), (res) => doneMsg(res, underCeiling(k) ? `Filled the corner at 45° (${r} mm).` : `Rounded the corner (${r} mm).`));
+    }
+    case 'round-all': {
+      const r = state.dc.radius;
+      return checkFix('round inside corners', 'Rounding the corners', async () => {
+        let model = m, origins = state.origins, done = 0, skipped = 0;
+        /** @type {number[]} */
+        const parts = [];
+        for (const cc of state.dc.results) {
+          const ks = cc.r.corners.filter((k) => k.length >= 5);
+          if (!ks.length) continue;
+          let res;
+          try { res = await roundInPrint(model, cc, ks, r, pl.mats[cc.object], origins, partEditable); } catch { skipped++; continue; }
+          model = res.model; origins = res.origins; done += res.info.done; skipped += res.info.skipped; parts.push(...res.parts);
+        }
+        if (!done) throw new Error('something sits too close to each spot, or the parts share their meshes in the 3MF, so nothing was changed.');
+        return { model, origins, parts, info: { done, skipped } };
+      }, (res) => doneMsg(res, `Rounded ${s(res.info.done, 'corner')} (${r} mm).`));
+    }
+    case 'lead-in': {
+      const a = c.r.arms[i];
+      return checkFix('lead-in on a latch hook', 'Cutting the lead-in', () => leadInInPrint(m, c, a, /** @type {any} */ (mat), state.origins, partEditable), (res) => doneMsg(res, 'Cut a lead-in on the hook\u2019s front.'));
+    }
+    case 'round-root': {
+      const a = c.r.arms[i];
+      const k = rootCorner(a, c.r.corners);
+      if (!k) return;
+      const r = Math.max(0.5, Math.round(a.thickness * 5) / 10);
+      return checkFix('round a latch root', 'Rounding the root', () => roundInPrint(m, c, [k], r, /** @type {any} */ (mat), state.origins, partEditable), (res) => doneMsg(res, `Rounded the root (${r} mm).`));
+    }
+  }
+});
 
 function renderViewButtons() {
   for (const b of document.querySelectorAll('[data-view]')) {
@@ -1449,7 +1802,7 @@ const JOINT_NOTES = /** @type {Record<string, string>} */ ({
 /** The split settings as splitPart takes them. */
 function splitOptions() {
   const f = state.ft;
-  /** @type {import('../../mesh-kit/v0.8.0/src/features.js').SplitOptions} */
+  /** @type {import('../../mesh-kit/v0.9.0/src/features.js').SplitOptions} */
   const o = { axis: f.axis, at: /** @type {number} */ (f.at), joint: f.joint, gaps: gaps(), fit: f.fit, stop: f.stop };
   if ((f.joint === 'pins' || f.joint === 'pegs') && f.pin !== 'auto') o.pin = Number(f.pin);
   if (f.joint === 'hinge') {
@@ -1509,7 +1862,7 @@ function renderFeatures() {
   for (const id of ['btn-split', 'btn-ft-add', 'btn-ft-pick']) /** @type {HTMLButtonElement} */ ($(id)).disabled = state.busy || pi < 0;
   if (pi < 0) {
     viewer.setCutPlane(null);
-    viewer.setMarker(null);
+    viewer.setMarker(state.dc.show?.point && checksCurrent() ? state.dc.show.point : null);
     return;
   }
   // the cut
@@ -1572,7 +1925,7 @@ function renderFeatures() {
     $('ft-point').textContent = `${where}: ${pt.point.map((v) => fmt(v)).join(', ')} mm, on a face pointing ${dirWord(pt.normal)}${f.kind === 'latch' ? '' : isFinite(wall) ? `, wall ${fmt(wall)} mm thick` : ''}.`;
   } else $('ft-point').textContent = 'That line misses the part. Move the sliders onto it.';
   /** @type {HTMLButtonElement} */ ($('btn-ft-add')).disabled = state.busy || !pt;
-  viewer.setMarker(pt && f.showMarker ? toScene(m.parts[pi].objectIndex, pt.point) : null);
+  viewer.setMarker(pt && f.showMarker ? toScene(m.parts[pi].objectIndex, pt.point) : state.dc.show?.point && checksCurrent() ? state.dc.show.point : null);
   const res = $('ft-result');
   res.hidden = !f.result;
   if (f.result) {
@@ -2052,7 +2405,7 @@ function meshEdits() {
 function partAdds() {
   const m = /** @type {ModelData} */ (state.model);
   const pl = /** @type {Placement} */ (state.placement);
-  /** @type {import('../../mesh-kit/v0.8.0/src/threemf-package.js').PartAdd[]} */
+  /** @type {import('../../mesh-kit/v0.9.0/src/threemf-package.js').PartAdd[]} */
   const out = [];
   for (const [i, f] of state.fins) {
     const o = m.objects[i];
@@ -2245,6 +2598,10 @@ for (const b of document.querySelectorAll('[data-view]')) {
 $('findings').addEventListener('click', (e) => {
   const a = /** @type {HTMLElement} */ (e.target).closest('[data-action]');
   if (!a) return;
+  if (/** @type {HTMLElement} */ (a).dataset.action === 'show-checks') {
+    $('dc-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return;
+  }
   if (/** @type {HTMLElement} */ (a).dataset.action === 'show-holes') {
     const first = state.holes.find((h) => state.plateOf[h.object] === state.plate && statusOf(h) === 'needs');
     if (first) selectHole(first.id);

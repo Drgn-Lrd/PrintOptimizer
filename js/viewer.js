@@ -2,10 +2,10 @@
  * 3D view: the bed, each object as its own mesh (so it can be turned on its
  * own), per-face colors, and click picking. Z is up, like the slicers.
  */
-import * as THREE from '../../mesh-kit/v0.8.0/lib/three.js';
-import { toColumn4 } from '../../mesh-kit/v0.8.0/src/transform.js';
+import * as THREE from '../../mesh-kit/v0.9.0/lib/three.js';
+import { toColumn4 } from '../../mesh-kit/v0.9.0/src/transform.js';
 
-/** @typedef {import('../../mesh-kit/v0.8.0/src/model-data.js').ModelData} ModelData */
+/** @typedef {import('../../mesh-kit/v0.9.0/src/model-data.js').ModelData} ModelData */
 /** @typedef {import('./placement.js').ObjectRange} ObjectRange */
 
 /**

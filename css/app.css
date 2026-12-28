@@ -185,3 +185,13 @@ label.check { display: flex; align-items: center; gap: .4rem; font-size: .85rem;
 #ft-at-range, #ft-u, #ft-v { width: 100%; }
 #ft-joint-opts:empty, #ft-kind-opts:empty { display: none; }
 #ft-kind-opts { grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); }
+
+/* deeper checks */
+.dc-list { list-style: none; margin: .4rem 0 .5rem; padding: 0; display: grid; gap: .3rem; }
+.dc-row { display: flex; align-items: flex-start; gap: .5rem; padding: .45rem .55rem; border-radius: 8px; border: 1px solid var(--border); background: var(--raised); font-size: .86rem; border-left-width: 4px; }
+.dc-row.ok { border-left-color: var(--ok); } .dc-row.wip { border-left-color: var(--wip); } .dc-row.warn { border-left-color: var(--warn); }
+.dc-row .dot { margin-top: .35rem; }
+.dc-text { flex: 1; min-width: 0; line-height: 1.35; }
+.dc-btns { display: flex; flex-direction: column; gap: .25rem; flex: none; }
+.mk-btn.small { padding: .2rem .5rem; font-size: .8rem; }
+#dc-section .inline-field { margin-top: .3rem; }

@@ -7,7 +7,7 @@
 <meta name="claude:search" content="A browser tool for 3D printing that opens STL and 3MF models, shows them on a printer bed with an overhang heat map, finds sideways holes and reshapes them as teardrops or diamonds, suggests the best orientation, and saves the model again without losing 3MF colors or slicer settings. Dark and parchment themes. Similar to a slicer preview or a printability checker.">
 <meta name="description" content="Find the parts of an STL or 3MF model that print badly and fix them for the way you'll use the part. Runs in your browser; nothing is uploaded.">
 <link rel="stylesheet" href="../mesh-kit/site/theme.css">
-<link rel="stylesheet" href="css/app.css?v=0.6.3">
+<link rel="stylesheet" href="css/app.css?v=0.8.0">
 </head>
 <body>
 <header class="topbar">
@@ -61,7 +61,7 @@
       <span><i class="sw bed"></i>On the bed</span>
       <span><i class="sw hole"></i>Sideways hole</span>
       <span id="legend-fin" hidden><i class="sw fin"></i>Fins and bed pad</span>
-      <span id="legend-sel" hidden><i class="sw sel"></i>Selected hole</span>
+      <span id="legend-sel" hidden><i class="sw sel"></i><span id="legend-sel-text">Selected hole</span></span>
     </div>
     <div id="pick-hint" class="pick-hint" hidden>Click the face that should sit on the bed. Press Esc to cancel.</div>
     <div id="empty" class="empty">
@@ -128,6 +128,13 @@
         </select>
         <button id="btn-foot" class="mk-btn" data-needs-model disabled>Add</button>
       </label>
+    </section>
+
+    <section id="dc-section">
+      <h2>Deeper checks</h2>
+      <p id="dc-summary" class="mk-muted small">Thin walls, small posts, sharp inside corners, bridges longer than your printer handles, and latch arms already in the model. Open a model to run them.</p>
+      <div class="btn-row"><button id="btn-dc-run" class="mk-btn primary" data-needs-model disabled>Run the checks</button></div>
+      <div id="dc-results" class="dc-results"></div>
     </section>
 
     <section id="fits">
@@ -319,7 +326,7 @@
 </main>
 
 <footer class="footer">
-  <span data-site-version data-name="PrintOptimizer" data-version="0.7.0" data-updated="2026-12-28T14:28:00Z"></span>
+  <span data-site-version data-name="PrintOptimizer" data-version="0.8.0" data-updated="2026-12-28T15:17:00Z"></span>
   <span>Design-for-printing techniques credited to Slant 3D and others, listed under How it works.</span>
   <a href="https://github.com/Drgn-Lrd/PrintOptimizer" rel="noopener">Source (GPL-3.0)</a>
 </footer>
@@ -341,6 +348,7 @@
     <li><strong>Undo and Redo</strong> (Ctrl+Z and Ctrl+Y) cover every turn, tilt and hole change.</li>
     <li><strong>Fits:</strong> a gap table for press, snug, sliding and turning fits in PLA, PETG, ASA-CF and TPU, tuned by a test print. Holes can be sized for a pin or a length of filament, pins printed inside holes are checked for room to break free, and pin tips can be chamfered.</li>
     <li><strong>Replace the hardware:</strong> bolt holes lined up through two or more parts are found, and each joint can get a printed bolt and nut (M5 and up), a snap pin, a rivet, or keep its metal. It counts the screws and nuts saved and saves the printed pieces as a 3MF.</li>
+    <li><strong>Deeper checks:</strong> finds side walls thinner than two nozzle widths, floors thinner than two layers, small posts that will wobble or snap, flat ceilings wider than your Longest bridge, sharp inside corners, and snap-fit latch arms already in the model (does it lie along the layers, will the hook stretch the root past what your filament takes, does the hook have a lead-in, is the root rounded). Show puts each on the model, and the fixes thicken a wall, round a corner (or fill it at 45° under a ceiling), cut a lead-in on a hook or round an arm's root.</li>
     <li><strong>Feature library:</strong> split a part in two and join the halves with loose pins, pegs, a dovetail, a tongue and groove (a lip on thin walls) or a filament hinge, each half laid out the way it prints best. Or pick a spot on a face for a snap-fit latch arm sized for your filament, the window its hook catches in, a bolt clearance hole, a nut trap or a heat-set insert pocket.</li>
     <li><strong>View cube:</strong> click a face, edge or corner of the small cube in the corner to look from there, drag it to turn the view, or press Home to go back.</li>
     <li><strong>Saves safely:</strong> a 3MF keeps its colors, paint, plates and slicer settings. Only the parts you changed are rewritten, and every export is read back and checked.</li>
@@ -354,9 +362,9 @@
     <li><span class="done">Done:</span> fits and clearances for PLA, PETG, ASA-CF and TPU, with a test print.</li>
     <li><span class="done">Done:</span> replace the hardware with printed bolts, nuts, snap pins and rivets.</li>
     <li><span class="done">Done:</span> a feature library: split a part with pins, a dovetail, a tongue and groove or a hinge, and add latches, nut traps and insert pockets.</li>
-    <li><span class="now">Next:</span> deeper checks: thin walls, small features and latches already in a model.</li>
+    <li><span class="done">Done:</span> deeper checks: thin walls, small posts, sharp inside corners, long bridges and latch arms already in a model.</li>
+    <li><span class="now">Next:</span> release polish, then STEP files.</li>
     <li>Later: twist locks and print-in-place hinges.</li>
-    <li>Release polish, then STEP files.</li>
   </ol>
   <h3>Credits</h3>
   <ul>
@@ -389,19 +397,20 @@
 <script type="importmap" id="module-versions">
 {
  "imports": {
-  "./js/app.js": "./js/app.js?h=4376d9e8e9",
-  "./js/colors.js": "./js/colors.js?h=1553c094b4",
-  "./js/feature-work.js": "./js/feature-work.js?h=1b0fe4dce6",
+  "./js/app.js": "./js/app.js?h=5183f2e45c",
+  "./js/check-work.js": "./js/check-work.js?h=b467947200",
+  "./js/colors.js": "./js/colors.js?h=3fcf4235d4",
+  "./js/feature-work.js": "./js/feature-work.js?h=1bc54e64df",
   "./js/fin-work.js": "./js/fin-work.js?h=f9167bb116",
   "./js/fin-worker.js": "./js/fin-worker.js?h=1d14678209",
-  "./js/fit-work.js": "./js/fit-work.js?h=7f8dbd7ed5",
-  "./js/hardware-work.js": "./js/hardware-work.js?h=fa24d1c2a5",
-  "./js/hole-work.js": "./js/hole-work.js?h=bc216a8e99",
-  "./js/load-worker.js": "./js/load-worker.js?h=6b81c965a0",
-  "./js/placement.js": "./js/placement.js?h=e7c39d5ac7",
+  "./js/fit-work.js": "./js/fit-work.js?h=bda99921a1",
+  "./js/hardware-work.js": "./js/hardware-work.js?h=896bf9a02e",
+  "./js/hole-work.js": "./js/hole-work.js?h=7b972056e5",
+  "./js/load-worker.js": "./js/load-worker.js?h=792918b787",
+  "./js/placement.js": "./js/placement.js?h=f1248cda7b",
   "./js/profile.js": "./js/profile.js?h=283c78c34e",
-  "./js/sample.js": "./js/sample.js?h=b053c44043",
-  "./js/viewer.js": "./js/viewer.js?h=e2116b76d8",
+  "./js/sample.js": "./js/sample.js?h=252e398f95",
+  "./js/viewer.js": "./js/viewer.js?h=d952682911",
   "./vendor/support-fins/web/cutout.js": "./vendor/support-fins/web/cutout.js?h=f65c057c08",
   "./vendor/support-fins/web/draw.js": "./vendor/support-fins/web/draw.js?h=bbe6a00695",
   "./vendor/support-fins/web/drawarc.js": "./vendor/support-fins/web/drawarc.js?h=dc15a072ea",
@@ -481,7 +490,7 @@
   "./vendor/support-fins/web/swayhit.js": "./vendor/support-fins/web/swayhit.js?h=226ad6b622",
   "./vendor/support-fins/web/triindex.js": "./vendor/support-fins/web/triindex.js?h=cd2e15f60d",
   "./vendor/support-fins/web/vendor/clipper-lib-6.4.2/clipper.js": "./vendor/support-fins/web/vendor/clipper-lib-6.4.2/clipper.js?h=c75977ab8b",
-  "./vendor/three-addons/TransformControls.js": "./vendor/three-addons/TransformControls.js?h=2ae18f7649"
+  "./vendor/three-addons/TransformControls.js": "./vendor/three-addons/TransformControls.js?h=14de3154f0"
  }
 }
 </script>

@@ -3,17 +3,17 @@
  * a feature at a point on a face. Both work in print coordinates (the part
  * as it sits on the bed), so they're shaped for the way it prints.
  */
-import { editPart, withPart } from '../../mesh-kit/v0.8.0/src/csg.js';
-import { splitPart, addFeature, surfaceHit, sectionAt, latchSize, INSERTS, JOINTS, FEATURES } from '../../mesh-kit/v0.8.0/src/features.js';
-import { replacePart } from '../../mesh-kit/v0.8.0/src/model-edit.js';
-import { transformPositions, invert12 } from '../../mesh-kit/v0.8.0/src/transform.js';
+import { editPart, withPart } from '../../mesh-kit/v0.9.0/src/csg.js';
+import { splitPart, addFeature, surfaceHit, sectionAt, latchSize, INSERTS, JOINTS, FEATURES } from '../../mesh-kit/v0.9.0/src/features.js';
+import { replacePart } from '../../mesh-kit/v0.9.0/src/model-edit.js';
+import { transformPositions, invert12 } from '../../mesh-kit/v0.9.0/src/transform.js';
 import { partMesh } from './hole-work.js';
 
 export { latchSize, INSERTS, JOINTS, FEATURES };
 
-/** @typedef {import('../../mesh-kit/v0.8.0/src/model-data.js').ModelData} ModelData */
-/** @typedef {import('../../mesh-kit/v0.8.0/src/features.js').SplitOptions} SplitOptions */
-/** @typedef {import('../../mesh-kit/v0.8.0/src/features.js').FeatureOptions} FeatureOptions */
+/** @typedef {import('../../mesh-kit/v0.9.0/src/model-data.js').ModelData} ModelData */
+/** @typedef {import('../../mesh-kit/v0.9.0/src/features.js').SplitOptions} SplitOptions */
+/** @typedef {import('../../mesh-kit/v0.9.0/src/features.js').FeatureOptions} FeatureOptions */
 
 /**
  * One part's mesh as it sits on the bed.
@@ -111,7 +111,7 @@ export async function cutFace(m, part, mat, axis, at) {
  * @param {Map<number, Int32Array>} origins
  * @param {(wasm: any, solid: any, pos: Float32Array, idx: Uint32Array) => { solid: any, info: any }} fn
  */
-async function editInPrint(model, pi, mat, origins, fn) {
+export async function editInPrint(model, pi, mat, origins, fn) {
   const { pos, idx } = partInPrint(model, pi, mat);
   /** @type {any} */
   let info = null;
