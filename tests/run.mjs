@@ -2,23 +2,23 @@
  * PrintOptimizer tests (the parts that don't need a browser). Run with:
  *   node tests/run.mjs
  */
-import { blobSource } from '../../mesh-kit/v0.7.1/src/byte-source.js';
-import { loadModel } from '../../mesh-kit/v0.7.1/src/model-loader.js';
-import { writeStl } from '../../mesh-kit/v0.7.1/src/stl-writer.js';
-import { openPackage, writePackageWithTransforms } from '../../mesh-kit/v0.7.1/src/threemf-package.js';
-import { write3mf } from '../../mesh-kit/v0.7.1/src/threemf-writer.js';
-import { analyzeOverhangs } from '../../mesh-kit/v0.7.1/src/overhang.js';
+import { blobSource } from '../../mesh-kit/v0.8.0/src/byte-source.js';
+import { loadModel } from '../../mesh-kit/v0.8.0/src/model-loader.js';
+import { writeStl } from '../../mesh-kit/v0.8.0/src/stl-writer.js';
+import { openPackage, writePackageWithTransforms } from '../../mesh-kit/v0.8.0/src/threemf-package.js';
+import { write3mf } from '../../mesh-kit/v0.8.0/src/threemf-writer.js';
+import { analyzeOverhangs } from '../../mesh-kit/v0.8.0/src/overhang.js';
 import { Placement } from '../js/placement.js';
 import { makeSample } from '../js/sample.js';
 import { boxMesh, orcaStyle3mf, twoPlate3mf } from './fixtures.js';
-import { plateShift } from '../../mesh-kit/v0.7.1/src/plates.js';
+import { plateShift } from '../../mesh-kit/v0.8.0/src/plates.js';
 import { makeSampleWithHoles } from '../js/sample.js';
 import { findAllHoles, upOf, holeStatus, applyHoleFixes, matchingHoles, sizeOptions, bottomEdges, chamferBottoms, leadInSize } from '../js/hole-work.js';
-import { invert12, transformPositions, mul12 } from '../../mesh-kit/v0.7.1/src/transform.js';
+import { invert12, transformPositions, mul12 } from '../../mesh-kit/v0.8.0/src/transform.js';
 import { buildFinsFor, strengthVerdict, strongestPose } from '../js/fin-work.js';
-import { weldSoup } from '../../mesh-kit/v0.7.1/src/threemf-package.js';
+import { weldSoup } from '../../mesh-kit/v0.8.0/src/threemf-package.js';
 import { findAllPins, jointsOn, widenHoles, closeParts, testPrint3mf, loadGaps, freePins } from '../js/fit-work.js';
-import { loadManifold } from '../../mesh-kit/v0.7.1/src/csg.js';
+import { loadManifold } from '../../mesh-kit/v0.8.0/src/csg.js';
 import { jointsOnPlate, jointForHole, choicesFor, hardwareCount, hardware3mf, boltLength } from '../js/hardware-work.js';
 globalThis.localStorage ??= /** @type {any} */ ({ getItem: () => null, setItem() {} });
 
@@ -333,6 +333,28 @@ await test('milestone 6: a bolt joint through two parts gets a printed bolt and 
   const one = findAllHoles(m).find((f) => Math.abs(f.hole.radius - 1.7) < 0.05);
   const single = jointForHole(/** @type {any} */ (one), 'bolt');
   assert(single && single.size === 'M3' && single.parts === 1, 'single hole joint');
+});
+
+await test('milestone 7: split the sample with pins and add a latch, with paint kept and undo-ready copies', async () => {
+  const { splitInPrint, featureInPrint, pointOnSide, partBounds, cutFace } = await import('../js/feature-work.js');
+  const { DEFAULT_GAPS } = await import('../../mesh-kit/v0.8.0/src/fits.js');
+  const model = await makeSampleWithHoles();
+  const pl = new Placement(model, { bedX: 270, bedY: 270 });
+  const mat = pl.mats[0];
+  const b = partBounds(model, 0, mat);
+  const at = (b.min[2] + b.max[2]) / 2;
+  const face = await cutFace(model, 0, mat, 'z', at);
+  assert(face.area > 10, 'the cut face is measured ' + JSON.stringify(face));
+  const r = await splitInPrint(model, 0, mat, { axis: 'z', at, joint: 'pins', gaps: DEFAULT_GAPS.PLA }, new Map());
+  assert(r.info.pieces === 4 && r.model !== model && r.model.parts[0].faceCount !== model.parts[0].faceCount, 'two halves and two pins ' + JSON.stringify(r.info));
+  const nb = partBounds(r.model, 0, mat);
+  assert(Math.abs(nb.min[2] - b.min[2]) < 1e-3, 'the pieces sit on the bed where the part did');
+  const src = /** @type {Int32Array} */ (r.origins.get(0));
+  assert(src.some((t) => t >= 0) && src.some((t) => t < 0), 'old faces keep their source, new ones are marked new');
+  const p = pointOnSide(model, 0, mat, '+x', 0.5, 0.5);
+  assert(!!p && p.normal[0] > 0.9, 'a point on the right side ' + JSON.stringify(p));
+  const f = await featureInPrint(model, 0, mat, { kind: 'latch', point: /** @type {any} */ (p).point, normal: /** @type {any} */ (p).normal, material: 'PLA', often: 'sometimes' }, new Map());
+  assert(f.volumeChange > 50 && f.info.sizes.length === 12.5, 'latch arm added ' + JSON.stringify(f.info.sizes));
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

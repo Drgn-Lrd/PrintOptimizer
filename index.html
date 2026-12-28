@@ -171,6 +171,76 @@
       <p class="mk-muted small">A joint is a clearance hole lined up through two or more parts, or a hole you mark for a bolt or screw under Holes. Printed bolts lie on a flat side so the layers run along the shaft, and their threads use the printed-thread gap from the table. Steel is still the right answer for knocks, shaking, heat, or anything holding a person.</p>
     </section>
 
+    <section id="ft-section">
+      <h2>Feature library</h2>
+      <p id="ft-summary" class="mk-muted small">Open a model to add joints and features that need no hardware.</p>
+      <div id="ft-part-row" class="form" hidden>
+        <label>Part <select id="ft-part" class="mk-input"></select></label>
+      </div>
+      <h3>Split a part</h3>
+      <p class="mk-muted small">Cut a part in two and join the halves, to fit a big part on the bed or to print each half the way it prints best.</p>
+      <div class="form">
+        <div class="row2">
+          <label>Cut across
+            <select id="ft-axis" class="mk-input">
+              <option value="z" selected>Height (Z)</option>
+              <option value="x">Width (X)</option>
+              <option value="y">Depth (Y)</option>
+            </select>
+          </label>
+          <label>At (mm) <input id="ft-at" class="mk-input" type="number" step="0.1"></label>
+        </div>
+        <input id="ft-at-range" type="range" step="0.1" aria-label="Where the cut goes">
+        <p id="ft-face" class="mk-muted small"></p>
+        <label>Join with
+          <select id="ft-joint" class="mk-input">
+            <option value="pins" selected>Loose pins</option>
+            <option value="pegs">Pegs on one half</option>
+            <option value="dovetail">Dovetail (slides together)</option>
+            <option value="tongue">Tongue and groove</option>
+            <option value="hinge">Hinge</option>
+            <option value="plain">Plain cut</option>
+          </select>
+        </label>
+        <div id="ft-joint-opts" class="row2"></div>
+        <p id="ft-joint-note" class="mk-muted small"></p>
+        <div class="btn-row"><button id="btn-split" class="mk-btn primary" data-needs-model disabled>Split the part</button></div>
+      </div>
+      <h3>Add at a point</h3>
+      <div class="form">
+        <label>Feature
+          <select id="ft-kind" class="mk-input">
+            <option value="latch" selected>Snap-fit latch arm</option>
+            <option value="window">Latch window (where a hook catches)</option>
+            <option value="clearance">Bolt clearance hole</option>
+            <option value="nut">Nut trap</option>
+            <option value="insert">Heat-set insert pocket</option>
+          </select>
+        </label>
+        <div id="ft-kind-opts" class="row2"></div>
+        <p id="ft-kind-note" class="mk-muted small"></p>
+        <div class="btn-row"><button id="btn-ft-pick" class="mk-btn" data-needs-model disabled aria-pressed="false">Click the model to place it</button></div>
+        <div class="row3">
+          <label>Or on the
+            <select id="ft-side" class="mk-input">
+              <option value="-y" selected>Front</option>
+              <option value="+y">Back</option>
+              <option value="-x">Left</option>
+              <option value="+x">Right</option>
+              <option value="+z">Top</option>
+              <option value="-z">Bottom</option>
+            </select>
+          </label>
+          <label>Across <input id="ft-u" type="range" min="0" max="1" step="0.01" value="0.5"></label>
+          <label id="ft-v-label">Up <input id="ft-v" type="range" min="0" max="1" step="0.01" value="0.5"></label>
+        </div>
+        <p id="ft-point" class="mk-muted small"></p>
+        <div class="btn-row"><button id="btn-ft-add" class="mk-btn primary" data-needs-model disabled>Add it</button></div>
+      </div>
+      <p id="ft-result" class="fin-result" hidden></p>
+      <p class="mk-muted small">A split part's pieces stay in one object, laid out beside each other the way each prints best. In the slicer, Split to objects gives each piece its own settings. Gaps come from the gap table, so tune it with the fit test print first.</p>
+    </section>
+
     <section>
       <h2>Orientation</h2>
       <div id="object-row" class="form" hidden>
@@ -249,7 +319,7 @@
 </main>
 
 <footer class="footer">
-  <span data-site-version data-name="PrintOptimizer" data-version="0.6.1" data-updated="2026-12-27T16:15:00Z"></span>
+  <span data-site-version data-name="PrintOptimizer" data-version="0.7.0" data-updated="2026-12-28T14:28:00Z"></span>
   <span>Design-for-printing techniques credited to Slant 3D and others, listed under How it works.</span>
   <a href="https://github.com/Drgn-Lrd/PrintOptimizer" rel="noopener">Source (GPL-3.0)</a>
 </footer>
@@ -271,6 +341,7 @@
     <li><strong>Undo and Redo</strong> (Ctrl+Z and Ctrl+Y) cover every turn, tilt and hole change.</li>
     <li><strong>Fits:</strong> a gap table for press, snug, sliding and turning fits in PLA, PETG, ASA-CF and TPU, tuned by a test print. Holes can be sized for a pin or a length of filament, pins printed inside holes are checked for room to break free, and pin tips can be chamfered.</li>
     <li><strong>Replace the hardware:</strong> bolt holes lined up through two or more parts are found, and each joint can get a printed bolt and nut (M5 and up), a snap pin, a rivet, or keep its metal. It counts the screws and nuts saved and saves the printed pieces as a 3MF.</li>
+    <li><strong>Feature library:</strong> split a part in two and join the halves with loose pins, pegs, a dovetail, a tongue and groove (a lip on thin walls) or a filament hinge, each half laid out the way it prints best. Or pick a spot on a face for a snap-fit latch arm sized for your filament, the window its hook catches in, a bolt clearance hole, a nut trap or a heat-set insert pocket.</li>
     <li><strong>View cube:</strong> click a face, edge or corner of the small cube in the corner to look from there, drag it to turn the view, or press Home to go back.</li>
     <li><strong>Saves safely:</strong> a 3MF keeps its colors, paint, plates and slicer settings. Only the parts you changed are rewritten, and every export is read back and checked.</li>
   </ul>
@@ -282,8 +353,9 @@
     <li><span class="done">Done:</span> counterbores, lead-in chamfers on hole ends, and bottom edges (chamfer instead of fillet, elephant foot).</li>
     <li><span class="done">Done:</span> fits and clearances for PLA, PETG, ASA-CF and TPU, with a test print.</li>
     <li><span class="done">Done:</span> replace the hardware with printed bolts, nuts, snap pins and rivets.</li>
-    <li><span class="now">Next:</span> a library of pins, latches, snap fits, dovetails and other joints that need no hardware.</li>
-    <li>Deeper checks: thin walls, small features and latches.</li>
+    <li><span class="done">Done:</span> a feature library: split a part with pins, a dovetail, a tongue and groove or a hinge, and add latches, nut traps and insert pockets.</li>
+    <li><span class="now">Next:</span> deeper checks: thin walls, small features and latches already in a model.</li>
+    <li>Later: twist locks and print-in-place hinges.</li>
     <li>Release polish, then STEP files.</li>
   </ol>
   <h3>Credits</h3>
@@ -317,18 +389,19 @@
 <script type="importmap" id="module-versions">
 {
  "imports": {
-  "./js/app.js": "./js/app.js?h=01313653d8",
-  "./js/colors.js": "./js/colors.js?h=3173196a2f",
+  "./js/app.js": "./js/app.js?h=4376d9e8e9",
+  "./js/colors.js": "./js/colors.js?h=1553c094b4",
+  "./js/feature-work.js": "./js/feature-work.js?h=1b0fe4dce6",
   "./js/fin-work.js": "./js/fin-work.js?h=f9167bb116",
   "./js/fin-worker.js": "./js/fin-worker.js?h=1d14678209",
-  "./js/fit-work.js": "./js/fit-work.js?h=89e15220ea",
-  "./js/hardware-work.js": "./js/hardware-work.js?h=8353ab169a",
-  "./js/hole-work.js": "./js/hole-work.js?h=50bb3a9380",
-  "./js/load-worker.js": "./js/load-worker.js?h=424a492004",
-  "./js/placement.js": "./js/placement.js?h=f81ea4d894",
+  "./js/fit-work.js": "./js/fit-work.js?h=7f8dbd7ed5",
+  "./js/hardware-work.js": "./js/hardware-work.js?h=fa24d1c2a5",
+  "./js/hole-work.js": "./js/hole-work.js?h=bc216a8e99",
+  "./js/load-worker.js": "./js/load-worker.js?h=6b81c965a0",
+  "./js/placement.js": "./js/placement.js?h=e7c39d5ac7",
   "./js/profile.js": "./js/profile.js?h=283c78c34e",
-  "./js/sample.js": "./js/sample.js?h=d4ca15fc65",
-  "./js/viewer.js": "./js/viewer.js?h=17aef79f96",
+  "./js/sample.js": "./js/sample.js?h=b053c44043",
+  "./js/viewer.js": "./js/viewer.js?h=e2116b76d8",
   "./vendor/support-fins/web/cutout.js": "./vendor/support-fins/web/cutout.js?h=f65c057c08",
   "./vendor/support-fins/web/draw.js": "./vendor/support-fins/web/draw.js?h=bbe6a00695",
   "./vendor/support-fins/web/drawarc.js": "./vendor/support-fins/web/drawarc.js?h=dc15a072ea",
@@ -408,7 +481,7 @@
   "./vendor/support-fins/web/swayhit.js": "./vendor/support-fins/web/swayhit.js?h=226ad6b622",
   "./vendor/support-fins/web/triindex.js": "./vendor/support-fins/web/triindex.js?h=cd2e15f60d",
   "./vendor/support-fins/web/vendor/clipper-lib-6.4.2/clipper.js": "./vendor/support-fins/web/vendor/clipper-lib-6.4.2/clipper.js?h=c75977ab8b",
-  "./vendor/three-addons/TransformControls.js": "./vendor/three-addons/TransformControls.js?h=a6cb455d65"
+  "./vendor/three-addons/TransformControls.js": "./vendor/three-addons/TransformControls.js?h=2ae18f7649"
  }
 }
 </script>

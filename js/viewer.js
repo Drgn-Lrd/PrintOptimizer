@@ -2,10 +2,10 @@
  * 3D view: the bed, each object as its own mesh (so it can be turned on its
  * own), per-face colors, and click picking. Z is up, like the slicers.
  */
-import * as THREE from '../../mesh-kit/v0.7.1/lib/three.js';
-import { toColumn4 } from '../../mesh-kit/v0.7.1/src/transform.js';
+import * as THREE from '../../mesh-kit/v0.8.0/lib/three.js';
+import { toColumn4 } from '../../mesh-kit/v0.8.0/src/transform.js';
 
-/** @typedef {import('../../mesh-kit/v0.7.1/src/model-data.js').ModelData} ModelData */
+/** @typedef {import('../../mesh-kit/v0.8.0/src/model-data.js').ModelData} ModelData */
 /** @typedef {import('./placement.js').ObjectRange} ObjectRange */
 
 /**
@@ -13,6 +13,7 @@ import { toColumn4 } from '../../mesh-kit/v0.7.1/src/transform.js';
  * @property {number} object
  * @property {number} face global face index
  * @property {number[]} normal world-space unit normal of the face
+ * @property {number[]} local where the click met the face, in the object's own (loaded) coordinates
  */
 
 /** @param {string} name @returns {THREE.Color} */
@@ -339,11 +340,48 @@ export class Viewer {
     this.highlight.geometry.getAttribute('position').needsUpdate = true;
     this.highlight.geometry.computeBoundingSphere();
     this.highlight.visible = true;
-    return { object: oi, face: this.ranges[oi].f0 + local, normal: [n.x, n.y, n.z] };
+    const lp = mesh.worldToLocal(hit.point.clone());
+    return { object: oi, face: this.ranges[oi].f0 + local, normal: [n.x, n.y, n.z], local: [lp.x, lp.y, lp.z] };
   }
 
   hideHighlight() {
     this.highlight.visible = false;
+  }
+
+  /**
+   * A see-through rectangle where a split will cut, or none.
+   * @param {number[][] | null} quad four corners in order, scene coordinates
+   */
+  setCutPlane(quad) {
+    if (!this.cutPlane) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12), 3));
+      geo.setIndex([0, 1, 2, 0, 2, 3]);
+      const mat = new THREE.MeshBasicMaterial({ color: 0xd97757, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false });
+      this.cutPlane = new THREE.Mesh(geo, mat);
+      this.cutPlane.renderOrder = 5;
+      this.scene.add(this.cutPlane);
+    }
+    this.cutPlane.visible = !!quad;
+    if (!quad) return;
+    const a = /** @type {Float32Array} */ (this.cutPlane.geometry.getAttribute('position').array);
+    quad.forEach((p, k) => a.set(p, k * 3));
+    this.cutPlane.geometry.getAttribute('position').needsUpdate = true;
+    this.cutPlane.geometry.computeBoundingSphere();
+  }
+
+  /**
+   * A small ball marking where a feature will go, or none.
+   * @param {number[] | null} p scene coordinates
+   */
+  setMarker(p) {
+    if (!this.marker) {
+      this.marker = new THREE.Mesh(new THREE.SphereGeometry(0.9, 16, 12), new THREE.MeshBasicMaterial({ color: 0xd97757, depthTest: false }));
+      this.marker.renderOrder = 11;
+      this.scene.add(this.marker);
+    }
+    this.marker.visible = !!p;
+    if (p) this.marker.position.set(p[0], p[1], p[2]);
   }
 
   // ---------- turning rings ----------

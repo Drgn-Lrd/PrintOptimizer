@@ -39,6 +39,12 @@ endorsed by Slant 3D.
   rivet, or keeping the metal (always for knocks, shaking, heat or a person's weight). Smaller bolt holes can be
   widened for a printed M5. It counts the store-bought hardware before and after and saves the printed pieces as a
   3MF. The fit test print includes an M6 and an M8 bolt and nut to check printed threads.
+- Feature library: split a part across X, Y or Z and join the halves with loose pins (printed lying down), pegs, a
+  dovetail with a stop, a tongue and groove (a lip on a thin wall, like a box lid) or a hinge on 1.75 mm filament or a
+  printed pin. The halves are laid out beside each other the way each prints best. At a spot on a face, clicked or
+  set by side and sliders, it adds a snap-fit latch arm (its length worked out from how far your filament can bend),
+  the window a latch hook catches in, a bolt clearance hole, a nut trap or a heat-set insert pocket, shaped for the
+  way the part sits.
 - Undo and Redo (Ctrl+Z, Ctrl+Y) for every turn, tilt and change to the mesh.
 - If the browser can't draw 3D (WebGL off), every check, fix and export still works.
 - Checks: overhangs past the limit, bed contact, watertight mesh, fits the bed. Short flat ceilings that
@@ -66,7 +72,7 @@ Milestones:
 4. Counterbores, lead-in chamfers on hole ends, and bottom edges (done)
 5. Fits and clearances, with a calibration print (done)
 6. Replace the hardware (done)
-7. Feature library
+7. Feature library (done)
 8. Deeper checks
 9. Release polish, then STEP import
 
@@ -86,12 +92,13 @@ any local web server (browsers block JavaScript modules opened straight from a f
 | `js/hole-work.js` | Finding sideways holes, what each is for, and cutting the new shapes |
 | `js/fit-work.js` | The gap table, pins and joints, gaps between parts, and the fit test print |
 | `js/hardware-work.js` | Bolt joints, what replaces each one, the hardware count, and the printed hardware 3MF |
+| `js/feature-work.js` | The feature library on a loaded model: splits with joints and features at a point, in print coordinates |
 | `js/sample.js` | The built-in sample bracket |
 | `js/fin-work.js`, `js/fin-worker.js` | Fins, bed pads and the strength check, through support-fins |
 | `vendor/three-addons/` | three.js TransformControls (MIT), for the turning rings |
 | `vendor/support-fins/` | The [support-fins](https://github.com/gittrahan/support-fins) engine by gittrahan, MIT, copied unchanged (see its README) |
 | `js/load-worker.js` | Reads files in the background |
-| `../mesh-kit/v0.7.1/` | Not in this repo: [mesh-kit](https://github.com/Drgn-Lrd/mesh-kit), the shared code, served once at drgn-lrd.github.io/mesh-kit/. PrintOptimizer loads the frozen v0.7.1 release, and the shared menu and colors from `mesh-kit/site/`. |
+| `../mesh-kit/v0.8.0/` | Not in this repo: [mesh-kit](https://github.com/Drgn-Lrd/mesh-kit), the shared code, served once at drgn-lrd.github.io/mesh-kit/. PrintOptimizer loads the frozen v0.8.0 release, and the shared menu and colors from `mesh-kit/site/`. |
 | `tests/` | `node tests/run.mjs` |
 | `tools/stamp-imports.mjs` | Run after changing any module: updates the import map in `index.html`, so browsers fetch changed modules fresh after an update |
 
@@ -103,8 +110,8 @@ support-fins' Clipper library is under the Boost Software License.
 ## Shared code and working locally
 
 PrintOptimizer doesn't keep its own copy of mesh-kit. It loads it from the same site, at
-`drgn-lrd.github.io/mesh-kit/v0.7.1/`, by relative path (`../../mesh-kit/v0.7.1/...` from `js/`). To move to a newer
-mesh-kit release, change `v0.7.1` in those paths and run the tests.
+`drgn-lrd.github.io/mesh-kit/v0.8.0/`, by relative path (`../../mesh-kit/v0.8.0/...` from `js/`). To move to a newer
+mesh-kit release, change `v0.8.0` in those paths and run the tests.
 
 To run the tests or try it locally, clone mesh-kit next to this repo (`some-folder/mesh-kit` and
 `some-folder/PrintOptimizer`), then run `node tests/run.mjs` here, or serve `some-folder/` and open `/PrintOptimizer/`.

@@ -11,29 +11,32 @@ import { makeSampleWithHoles } from './sample.js';
 import { overhangColors, paintColors, plainColors, markFaces } from './colors.js';
 import { findAllHoles, holesInPart, upOf, tiltOf, holeStatus, matchingHoles, applyHoleFixes, sizeOptions, PURPOSES, SHAPE_INFO, leadInSize, findAllCounterbores, bridgeCounterbores, bottomEdges, chamferBottoms } from './hole-work.js';
 import { loadGaps, saveGaps, isTuned, FIT_FOR_PURPOSE, guessPin, findAllPins, jointsOn, widenHoles, chamferPins, freePins, closeParts, testPrint3mf, FITS, fitLabel, holeDiameterFor, gapLabel, gapsFromTest } from './fit-work.js';
-import { calibrationHoleGaps, RING_GAPS } from '../../mesh-kit/v0.7.1/src/fits.js';
+import { calibrationHoleGaps, RING_GAPS } from '../../mesh-kit/v0.8.0/src/fits.js';
 import { jointsOnPlate, jointForHole, choicesFor, hardwareCount, hardware3mf, recommendHardware, boltLength, CHOICES, METRIC, CLEARANCE as BOLT_CLEARANCE } from './hardware-work.js';
-import { analyzeOverhangs } from '../../mesh-kit/v0.7.1/src/overhang.js';
-import { suggestOrientations } from '../../mesh-kit/v0.7.1/src/orientation.js';
-import { buildVertexFaces, buildNeighbors } from '../../mesh-kit/v0.7.1/src/mesh-topology.js';
-import { writeStl } from '../../mesh-kit/v0.7.1/src/stl-writer.js';
-import { write3mf } from '../../mesh-kit/v0.7.1/src/threemf-writer.js';
-import { openPackage, writePackageWithTransforms } from '../../mesh-kit/v0.7.1/src/threemf-package.js';
-import { loadModel } from '../../mesh-kit/v0.7.1/src/model-loader.js';
-import { blobSource } from '../../mesh-kit/v0.7.1/src/byte-source.js';
-import { saveBlob } from '../../mesh-kit/v0.7.1/src/save-file.js';
-import { SUBDIV } from '../../mesh-kit/v0.7.1/src/model-data.js';
-import { plateShift } from '../../mesh-kit/v0.7.1/src/plates.js';
-import { mul12, translation12, invert12, transformPositions, rotationBetween } from '../../mesh-kit/v0.7.1/src/transform.js';
-import { weldSoup } from '../../mesh-kit/v0.7.1/src/threemf-package.js';
+import { splitInPrint, featureInPrint, pointOnSide, partBounds, partInPrint, cutFace, latchSize, INSERTS, SIDES } from './feature-work.js';
+import { wallThickness } from '../../mesh-kit/v0.8.0/src/features.js';
+import { partOfFace } from '../../mesh-kit/v0.8.0/src/model-data.js';
+import { analyzeOverhangs } from '../../mesh-kit/v0.8.0/src/overhang.js';
+import { suggestOrientations } from '../../mesh-kit/v0.8.0/src/orientation.js';
+import { buildVertexFaces, buildNeighbors } from '../../mesh-kit/v0.8.0/src/mesh-topology.js';
+import { writeStl } from '../../mesh-kit/v0.8.0/src/stl-writer.js';
+import { write3mf } from '../../mesh-kit/v0.8.0/src/threemf-writer.js';
+import { openPackage, writePackageWithTransforms } from '../../mesh-kit/v0.8.0/src/threemf-package.js';
+import { loadModel } from '../../mesh-kit/v0.8.0/src/model-loader.js';
+import { blobSource } from '../../mesh-kit/v0.8.0/src/byte-source.js';
+import { saveBlob } from '../../mesh-kit/v0.8.0/src/save-file.js';
+import { SUBDIV } from '../../mesh-kit/v0.8.0/src/model-data.js';
+import { plateShift } from '../../mesh-kit/v0.8.0/src/plates.js';
+import { mul12, translation12, invert12, transformPositions, rotationBetween, apply12 } from '../../mesh-kit/v0.8.0/src/transform.js';
+import { weldSoup } from '../../mesh-kit/v0.8.0/src/threemf-package.js';
 
-/** @typedef {import('../../mesh-kit/v0.7.1/src/model-data.js').ModelData} ModelData */
-/** @typedef {import('../../mesh-kit/v0.7.1/src/overhang.js').OverhangResult} OverhangResult */
-/** @typedef {import('../../mesh-kit/v0.7.1/src/orientation.js').OrientationCandidate} OrientationCandidate */
+/** @typedef {import('../../mesh-kit/v0.8.0/src/model-data.js').ModelData} ModelData */
+/** @typedef {import('../../mesh-kit/v0.8.0/src/overhang.js').OverhangResult} OverhangResult */
+/** @typedef {import('../../mesh-kit/v0.8.0/src/orientation.js').OrientationCandidate} OrientationCandidate */
 /** @typedef {import('./hole-work.js').FoundHole} FoundHole */
 /** @typedef {import('./hole-work.js').FixShape} FixShape */
 
-export const VERSION = '0.6.1';
+export const VERSION = '0.7.0';
 
 /**
  * @typedef {object} PlateView
@@ -103,7 +106,48 @@ const state = {
   /** @type {OrientationCandidate[]} */
   suggestions: [],
   busy: false,
+  /** the feature library's settings and the point a feature goes at */
+  ft: newFeatureState(),
 };
+
+/** Feature library settings, as they start for each model. */
+function newFeatureState() {
+  return {
+    part: -1,
+    axis: /** @type {'x' | 'y' | 'z'} */ ('z'),
+    /** @type {number | null} */
+    at: null,
+    joint: /** @type {import('../../mesh-kit/v0.8.0/src/features.js').JointKind} */ ('pins'),
+    fit: /** @type {'press' | 'snug' | 'slide'} */ ('snug'),
+    pin: 'auto',
+    stop: true,
+    edge: '+y',
+    hingePin: '1.75',
+    kind: /** @type {import('../../mesh-kit/v0.8.0/src/features.js').FeatureKind} */ ('latch'),
+    size: 'M3',
+    often: /** @type {'once' | 'sometimes' | 'often'} */ ('sometimes'),
+    hook: 1,
+    thick: 1.6,
+    width: 6,
+    flip: false,
+    winW: 6,
+    /** @type {number | null} */
+    winH: null,
+    side: /** @type {'+x' | '-x' | '+y' | '-y' | '+z' | '-z'} */ ('-y'),
+    u: 0.5,
+    v: 0.5,
+    /** @type {{ part: number, point: number[], normal: number[], rev: number, how: string } | null} */
+    point: null,
+    picking: false,
+    /** show the cut plane in the view (after the split settings are touched) */
+    showPlane: false,
+    showMarker: false,
+    /** @type {{ key: string, long: number, short: number, area: number } | null} */
+    face: null,
+    /** @type {{ title: string, notes: string[], warnings: string[] } | null} */
+    result: null,
+  };
+}
 
 /**
  * Stands in for the 3D view when the browser can't draw WebGL, so every
@@ -119,7 +163,7 @@ class NoView {
   setModel() {} setObjectMatrix() {} setVisible() {} setFaceColors() {} setPickCursor() {} hideHighlight() {}
   frameModel() {} frameBed() {} setBed() {} applyTheme() {} setExtraVisible() {}
   setExtra() {}
-  setRings() {}
+  setRings() {} setCutPlane() {} setMarker() {}
   get ringDragging() { return false; }
 }
 
@@ -232,6 +276,7 @@ function showModel(model, file) {
   state.leftRound = new Set();
   state.hw = new Map();
   state.hwHoles = [];
+  state.ft = newFeatureState();
   state.gapCheck = null;
   state.selHole = null;
   buildPlates();
@@ -378,6 +423,7 @@ function refresh() {
   renderEdges();
   renderFits();
   renderHardware();
+  renderFeatures();
   renderViewButtons();
   for (const el of document.querySelectorAll('[data-needs-model]')) /** @type {HTMLButtonElement} */ (el).disabled = state.busy;
 }
@@ -836,8 +882,8 @@ async function applyHoleChoice(all) {
  * Run a mesh edit with the busy screen, undo, and fresh hole lists for the parts it changed.
  * @param {string} label for Undo
  * @param {string} busy
- * @param {() => Promise<{ model: ModelData, origins: Map<number, Int32Array>, parts: number[], removed: number }>} run
- * @param {string} done toast
+ * @param {() => Promise<{ model: ModelData, origins: Map<number, Int32Array>, parts: number[] }>} run
+ * @param {string | ((res: any) => string)} done toast, or a function of the result that writes it
  */
 async function runEdit(label, busy, run, done) {
   const m = state.model;
@@ -853,7 +899,7 @@ async function runEdit(label, busy, run, done) {
     state.selHole = null;
     state.bottom = null;
     refresh();
-    toast(done, 'ok');
+    toast(typeof done === 'function' ? done(res) : done, 'ok');
   } catch (e) {
     toast(`That change couldn't be made: ${e instanceof Error ? e.message : e}`, 'warn');
   } finally {
@@ -1331,6 +1377,375 @@ function leaveHoleRound() {
   refresh();
 }
 
+// ---------- feature library ----------
+
+/** Parts on the plate on show that can be edited. */
+function featureParts() {
+  const m = /** @type {ModelData} */ (state.model);
+  /** @type {number[]} */
+  const out = [];
+  m.parts.forEach((p, pi) => {
+    if (state.plateOf[p.objectIndex] === state.plate && partEditable(pi)) out.push(pi);
+  });
+  return out;
+}
+
+/** The part the feature library works on. */
+function featurePart() {
+  const list = featureParts();
+  if (!list.includes(state.ft.part)) state.ft.part = list.length ? list[0] : -1;
+  return state.ft.part;
+}
+
+/** @param {number} pi */
+function partMat(pi) {
+  const m = /** @type {ModelData} */ (state.model);
+  return /** @type {Placement} */ (state.placement).mats[m.parts[pi].objectIndex];
+}
+
+/** @param {number} pi */
+function partLabel(pi) {
+  const m = /** @type {ModelData} */ (state.model);
+  const p = m.parts[pi];
+  const o = m.objects[p.objectIndex];
+  return o.partCount > 1 ? `${o.name}: ${p.name}` : o.name;
+}
+
+/** Scene position of a print-coordinate point on the object's plate. @param {number} obj @param {number[]} p */
+function toScene(obj, p) {
+  const plate = state.plates[state.plateOf[obj]];
+  return plate ? [p[0] + plate.dx, p[1] + plate.dy, p[2]] : p;
+}
+
+const HINGE_EDGES = /** @type {Record<string, [string, string][]>} */ ({
+  z: [['+y', 'Back'], ['-y', 'Front'], ['-x', 'Left'], ['+x', 'Right']],
+  x: [['+y', 'Back'], ['-y', 'Front'], ['+z', 'Top'], ['-z', 'Bottom']],
+  y: [['-x', 'Left'], ['+x', 'Right'], ['+z', 'Top'], ['-z', 'Bottom']],
+});
+
+/** @param {string} s like '+y' */
+function sideVec(s) {
+  const v = [0, 0, 0];
+  v[s[1] === 'x' ? 0 : s[1] === 'y' ? 1 : 2] = s[0] === '+' ? 1 : -1;
+  return v;
+}
+
+/** Which way a direction points, in plain words. @param {number[]} n */
+function dirWord(n) {
+  const k = [0, 1, 2].reduce((a, b) => (Math.abs(n[b]) > Math.abs(n[a]) ? b : a), 0);
+  const pos = n[k] > 0;
+  return k === 0 ? (pos ? 'right' : 'left') : k === 1 ? (pos ? 'back' : 'front') : pos ? 'up' : 'down';
+}
+
+const JOINT_NOTES = /** @type {Record<string, string>} */ ({
+  pins: 'Each half gets matching holes, and the loose pins print lying down, which makes them strong. The fit comes from the gap table.',
+  pegs: 'Pegs print on one half and fit holes in the other. Nothing loose, but pegs printed standing up are weaker than loose pins.',
+  dovetail: 'A dovetail rail on one half slides into a slot in the other, along the cut face\u2019s long side. It holds against pulling apart and sideways loads.',
+  tongue: 'A tongue around the cut face fits a groove in the other half, ready for glue. On a thin wall it becomes a lip, like a box lid.',
+  hinge: 'Knuckles along one edge with a pin through them, so the upper half swings open like a box lid.',
+  plain: 'A straight cut, to glue the halves or print each one on its flat cut face.',
+});
+
+/** The split settings as splitPart takes them. */
+function splitOptions() {
+  const f = state.ft;
+  /** @type {import('../../mesh-kit/v0.8.0/src/features.js').SplitOptions} */
+  const o = { axis: f.axis, at: /** @type {number} */ (f.at), joint: f.joint, gaps: gaps(), fit: f.fit, stop: f.stop };
+  if ((f.joint === 'pins' || f.joint === 'pegs') && f.pin !== 'auto') o.pin = Number(f.pin);
+  if (f.joint === 'hinge') {
+    o.pin = Number(f.hingePin);
+    o.side = sideVec(f.edge);
+  }
+  return o;
+}
+
+/** The point feature's settings as addFeature takes them. */
+function featureOptions() {
+  const f = state.ft;
+  const pt = /** @type {NonNullable<typeof f.point>} */ (f.point);
+  const latch = latchSize({ material: state.profile.material, often: f.often, hook: f.hook, thickness: f.thick });
+  return {
+    kind: f.kind,
+    point: pt.point,
+    normal: pt.normal,
+    size: f.size,
+    layer: state.profile.layer,
+    limit: state.profile.overhang,
+    material: state.profile.material,
+    often: f.often,
+    hook: f.hook,
+    thickness: f.thick,
+    width: f.kind === 'window' ? f.winW : f.width,
+    height: f.winH ?? Math.round((f.hook / Math.tan(Math.PI / 6) + 0.4 + (latch.backAngle >= 89 ? 0 : f.hook / Math.tan((latch.backAngle * Math.PI) / 180))) * 10) / 10,
+    flip: f.flip,
+  };
+}
+
+/** Keep the feature's point current: from the side and sliders unless it was clicked on this mesh. */
+function ensurePoint() {
+  const f = state.ft;
+  const pi = f.part;
+  if (pi < 0 || !state.model) return;
+  if (f.point && f.point.part === pi && f.point.rev === state.modelRev && (f.point.how === 'click' ? true : f.point.how === `${f.side}:${f.u}:${f.v}`)) return;
+  if (f.point && f.point.how === 'click' && f.point.part === pi && f.point.rev !== state.modelRev) f.showMarker = false;
+  const hit = pointOnSide(state.model, pi, partMat(pi), f.side, f.u, f.v);
+  f.point = hit ? { part: pi, point: hit.point, normal: hit.normal, rev: state.modelRev, how: `${f.side}:${f.u}:${f.v}` } : null;
+}
+
+let faceTimer = 0;
+
+function renderFeatures() {
+  const m = state.model;
+  const pl = state.placement;
+  if (!m || !pl) return;
+  const f = state.ft;
+  const list = featureParts();
+  const pi = featurePart();
+  $('ft-part-row').hidden = list.length < 2;
+  /** @type {HTMLSelectElement} */ ($('ft-part')).innerHTML = list.map((p) => `<option value="${p}" ${p === pi ? 'selected' : ''}>${esc(partLabel(p))}</option>`).join('');
+  $('ft-summary').textContent = pi < 0
+    ? (m.format === '3mf' ? 'The parts on this plate share their meshes with other parts in the 3MF, so they can\u2019t be changed here yet.' : 'No part on this plate to change.')
+    : `Working on ${partLabel(pi)}. Every joint and feature is shaped for the way the part sits now, with gaps from the ${state.profile.material} gap table.`;
+  for (const id of ['btn-split', 'btn-ft-add', 'btn-ft-pick']) /** @type {HTMLButtonElement} */ ($(id)).disabled = state.busy || pi < 0;
+  if (pi < 0) {
+    viewer.setCutPlane(null);
+    viewer.setMarker(null);
+    return;
+  }
+  // the cut
+  const b = partBounds(m, pi, partMat(pi));
+  const k = f.axis === 'x' ? 0 : f.axis === 'y' ? 1 : 2;
+  const lo = Math.round(b.min[k] * 10) / 10, hi = Math.round(b.max[k] * 10) / 10;
+  if (f.at === null || f.at <= lo || f.at >= hi) f.at = Math.round(((lo + hi) / 2) * 10) / 10;
+  const at = /** @type {HTMLInputElement} */ ($('ft-at'));
+  const range = /** @type {HTMLInputElement} */ ($('ft-at-range'));
+  at.min = range.min = String(lo);
+  at.max = range.max = String(hi);
+  if (document.activeElement !== at) at.value = String(f.at);
+  range.value = String(f.at);
+  /** @type {HTMLSelectElement} */ ($('ft-axis')).value = f.axis;
+  /** @type {HTMLSelectElement} */ ($('ft-joint')).value = f.joint;
+  const key = `${state.modelRev}|${pi}|${f.axis}|${f.at}|${partMat(pi).join(',')}`;
+  if (!f.face || f.face.key !== key) {
+    $('ft-face').textContent = 'Measuring the cut face\u2026';
+    clearTimeout(faceTimer);
+    faceTimer = window.setTimeout(async () => {
+      const mm = state.model;
+      if (!mm || state.ft.part !== pi) return;
+      try {
+        const r = await cutFace(mm, pi, partMat(pi), f.axis, /** @type {number} */ (f.at));
+        state.ft.face = { key, ...r };
+      } catch {
+        state.ft.face = { key, long: 0, short: 0, area: 0 };
+      }
+      renderCutFace();
+    }, 150);
+  } else renderCutFace();
+  renderJointOpts();
+  if (f.showPlane) {
+    const pad = 4;
+    const q = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => {
+      const p = [0, 0, 0];
+      const [a1, a2] = k === 0 ? [1, 2] : k === 1 ? [0, 2] : [0, 1];
+      p[k] = /** @type {number} */ (f.at);
+      p[a1] = u ? b.max[a1] + pad : b.min[a1] - pad;
+      p[a2] = v ? b.max[a2] + pad : b.min[a2] - pad;
+      return toScene(m.parts[pi].objectIndex, p);
+    });
+    viewer.setCutPlane(q);
+  } else viewer.setCutPlane(null);
+  // the point feature
+  /** @type {HTMLSelectElement} */ ($('ft-kind')).value = f.kind;
+  /** @type {HTMLSelectElement} */ ($('ft-side')).value = f.side;
+  /** @type {HTMLInputElement} */ ($('ft-u')).value = String(f.u);
+  /** @type {HTMLInputElement} */ ($('ft-v')).value = String(f.v);
+  $('ft-v-label').firstChild && ($('ft-v-label').firstChild.textContent = f.side[1] === 'z' ? 'Along ' : 'Up ');
+  $('btn-ft-pick').setAttribute('aria-pressed', String(f.picking));
+  $('btn-ft-pick').textContent = f.picking ? 'Click a spot on the model\u2026' : 'Click the model to place it';
+  ensurePoint();
+  renderKindOpts();
+  const pt = f.point;
+  if (pt) {
+    const { pos, idx } = partInPrint(m, pi, partMat(pi));
+    const wall = wallThickness(pos, idx, pt.point, pt.normal);
+    const where = pt.how === 'click' ? 'Where you clicked' : `${SIDES[f.side]}`;
+    $('ft-point').textContent = `${where}: ${pt.point.map((v) => fmt(v)).join(', ')} mm, on a face pointing ${dirWord(pt.normal)}${f.kind === 'latch' ? '' : isFinite(wall) ? `, wall ${fmt(wall)} mm thick` : ''}.`;
+  } else $('ft-point').textContent = 'That line misses the part. Move the sliders onto it.';
+  /** @type {HTMLButtonElement} */ ($('btn-ft-add')).disabled = state.busy || !pt;
+  viewer.setMarker(pt && f.showMarker ? toScene(m.parts[pi].objectIndex, pt.point) : null);
+  const res = $('ft-result');
+  res.hidden = !f.result;
+  if (f.result) {
+    res.innerHTML = `<strong>${esc(f.result.title)}</strong>${[...f.result.warnings.map((w) => `<span class="ft-warn">${esc(w)}</span>`), ...f.result.notes.map((n) => esc(n))].map((x) => `<br>${x}`).join('')}`;
+  }
+}
+
+function renderCutFace() {
+  const r = state.ft.face;
+  if (!r) return;
+  $('ft-face').textContent = r.area > 0.5 ? `The cut face is about ${fmt(r.long)} x ${fmt(r.short)} mm, ${Math.round(r.area)} mm\u00b2.` : 'The cut misses the part here.';
+}
+
+function renderJointOpts() {
+  const f = state.ft;
+  const sel = (/** @type {string} */ id, /** @type {string} */ label, /** @type {[string, string][]} */ opts, /** @type {string} */ now) => `<label>${label} <select id="${id}" class="mk-input">${opts.map(([v, l]) => `<option value="${v}" ${v === now ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+  let html = '';
+  if (f.joint === 'pins' || f.joint === 'pegs') {
+    html = sel('ft-fit', 'Fit', [['snug', 'Snug'], ['press', 'Press fit (for good)'], ['slide', 'Sliding (comes apart)']], f.fit) + sel('ft-pin', 'Pin size', [['auto', 'Sized to fit'], ['3', '3 mm'], ['4', '4 mm'], ['5', '5 mm'], ['6', '6 mm'], ['8', '8 mm']], f.pin);
+  } else if (f.joint === 'dovetail') {
+    html = `<label class="check"><input id="ft-stop" type="checkbox" ${f.stop ? 'checked' : ''}> Stop at one end</label>`;
+  } else if (f.joint === 'hinge') {
+    const edges = HINGE_EDGES[f.axis];
+    if (!edges.some(([v]) => v === f.edge)) f.edge = edges[0][0];
+    html = sel('ft-edge', 'Turns on the', edges, f.edge) + sel('ft-hinge-pin', 'Pin', [['1.75', '1.75 mm filament'], ['3', 'Printed 3 mm pin'], ['4', 'Printed 4 mm pin']], f.hingePin);
+  }
+  const box = $('ft-joint-opts');
+  if (box.dataset.html !== html) {
+    box.innerHTML = html;
+    box.dataset.html = html;
+  }
+  $('ft-joint-note').textContent = JOINT_NOTES[f.joint] ?? '';
+}
+
+function renderKindOpts() {
+  const f = state.ft;
+  const sizes = /** @type {[string, string][]} */ (Object.keys(METRIC).map((k) => [k, k]));
+  const sel = (/** @type {string} */ id, /** @type {string} */ label, /** @type {[string, string][]} */ opts, /** @type {string} */ now) => `<label>${label} <select id="${id}" class="mk-input">${opts.map(([v, l]) => `<option value="${v}" ${v === now ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+  const num = (/** @type {string} */ id, /** @type {string} */ label, /** @type {number} */ v, /** @type {number} */ step, /** @type {number} */ min, /** @type {number} */ max) => `<label>${label} <input id="${id}" class="mk-input" type="number" value="${v}" step="${step}" min="${min}" max="${max}"></label>`;
+  let html = '';
+  let note = '';
+  if (f.kind === 'latch') {
+    const L = latchSize({ material: state.profile.material, often: f.often, hook: f.hook, thickness: f.thick });
+    html = sel('ft-often', 'Opens', [['once', 'Once (stays shut)'], ['sometimes', 'Sometimes'], ['often', 'Often']], f.often) + num('ft-hook', 'Hook (mm)', f.hook, 0.1, 0.4, 3) + num('ft-thick', 'Arm thickness (mm)', f.thick, 0.4, 0.8, 4) + num('ft-width', 'Arm width (mm)', f.width, 0.5, 2, 30) + `<label class="check"><input id="ft-flip" type="checkbox" ${f.flip ? 'checked' : ''}> Hook on the other side</label>`;
+    note = `The arm will be ${fmt(L.length)} mm long, so the hook bends it no more than ${(L.strain * 100).toFixed(1)}% at the root in ${state.profile.material}. ${L.backAngle >= 89 ? 'Its square back holds for good.' : 'Its sloped back lets go with a firm pull.'} Put it on a side face, so the arm lies along the layers.`;
+  } else if (f.kind === 'window') {
+    const h = featureOptionsHeight();
+    html = num('ft-win-w', 'Hook width (mm)', f.winW, 0.5, 2, 30) + num('ft-win-h', 'Hook length (mm)', f.winH ?? h, 0.1, 1, 20);
+    note = 'A hole through the wall for a latch hook to catch in, 0.3 mm bigger all round than the hook. It starts out sized for the latch settings above.';
+  } else {
+    html = sel('ft-size', 'Size', sizes, f.size);
+    if (f.kind === 'clearance') note = `A ${BOLT_CLEARANCE[f.size]} mm hole through the wall for an ${f.size} bolt, with a lead-in on the side you pick. A sideways hole gets a teardrop top.`;
+    else if (f.kind === 'nut') note = `A hex pocket for an ${f.size} nut on the face you pick, with the bolt hole on through. A sideways pocket turns a corner up so its roof needs no support.`;
+    else note = `A ${INSERTS[f.size].hole} mm pocket for a typical ${f.size} x ${INSERTS[f.size].length} mm brass insert, with a lead-in and room below for the melted plastic.`;
+  }
+  const box = $('ft-kind-opts');
+  if (box.dataset.html !== html) {
+    box.innerHTML = html;
+    box.dataset.html = html;
+  }
+  $('ft-kind-note').textContent = note;
+}
+
+/** Hook length from the latch settings, for sizing a window to match. */
+function featureOptionsHeight() {
+  const f = state.ft;
+  const L = latchSize({ material: state.profile.material, often: f.often, hook: f.hook, thickness: f.thick });
+  return Math.round((f.hook / Math.tan(Math.PI / 6) + 0.4 + (L.backAngle >= 89 ? 0 : f.hook / Math.tan((L.backAngle * Math.PI) / 180))) * 10) / 10;
+}
+
+const JOINT_DONE = /** @type {Record<string, string>} */ ({ pins: 'pins', pegs: 'pegs', dovetail: 'a dovetail', tongue: 'a tongue and groove', hinge: 'a hinge', plain: 'a plain cut' });
+
+function splitNow() {
+  const m = state.model;
+  const pl = state.placement;
+  const pi = featurePart();
+  if (!m || !pl || pi < 0 || state.ft.at === null) return;
+  const o = splitOptions();
+  runEdit(`split a part with ${JOINT_DONE[o.joint]}`, 'Splitting the part', () => splitInPrint(m, pi, partMat(pi), o, state.origins), (res) => {
+    const info = res.info;
+    const loose = info.loose.map((/** @type {{ name: string, count: number }} */ l) => `${l.count} x ${l.name}`).join(', ');
+    state.ft.result = { title: `Split with ${JOINT_DONE[o.joint]} into ${info.pieces} piece${info.pieces === 1 ? '' : 's'}${loose ? `, including ${loose}` : ''}.`, notes: info.notes, warnings: info.warnings };
+    state.ft.showPlane = false;
+    state.ft.point = null;
+    renderFeatures();
+    return `Split ${partLabel(pi)} into ${info.pieces} pieces. Undo takes it back.`;
+  });
+}
+
+function addFeatureNow() {
+  const m = state.model;
+  const pl = state.placement;
+  const pi = featurePart();
+  if (!m || !pl || pi < 0 || !state.ft.point) return;
+  const o = featureOptions();
+  const name = { latch: 'a snap-fit latch arm', window: 'a latch window', clearance: `an ${o.size} clearance hole`, nut: `an ${o.size} nut trap`, insert: `an ${o.size} insert pocket` }[o.kind];
+  runEdit(`add ${name}`, `Adding ${name}`, () => featureInPrint(m, pi, partMat(pi), o, state.origins), (res) => {
+    state.ft.result = { title: `Added ${name}.`, notes: res.info.notes, warnings: res.info.warnings };
+    state.ft.showMarker = false;
+    state.ft.point = null;
+    renderFeatures();
+    return `Added ${name}. Undo takes it back.`;
+  });
+}
+
+/** A click on the model while placing a feature. @param {import('./viewer.js').PickResult | null} hit */
+function featurePicked(hit) {
+  const m = state.model;
+  const pl = state.placement;
+  if (!hit || !m || !pl) return;
+  const pi = partOfFace(m.parts, hit.face);
+  if (pi < 0 || !partEditable(pi)) {
+    toast('That part shares its mesh with another part in the 3MF, so it can\u2019t be changed here yet.', 'warn');
+    return;
+  }
+  const mat = pl.mats[hit.object];
+  const point = [0, 0, 0];
+  apply12(mat, hit.local[0], hit.local[1], hit.local[2], point);
+  const v = [0, 1, 2].map((k) => {
+    const out = [0, 0, 0];
+    const vi = m.indices[hit.face * 3 + k] * 3;
+    apply12(mat, m.positions[vi], m.positions[vi + 1], m.positions[vi + 2], out);
+    return out;
+  });
+  const e1 = [0, 1, 2].map((i) => v[1][i] - v[0][i]), e2 = [0, 1, 2].map((i) => v[2][i] - v[0][i]);
+  const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+  const l = Math.hypot(n[0], n[1], n[2]) || 1;
+  state.ft.part = pi;
+  state.ft.point = { part: pi, point, normal: n.map((x) => x / l), rev: state.modelRev, how: 'click' };
+  state.ft.picking = false;
+  state.ft.showMarker = true;
+  viewer.setPickCursor(false);
+  viewer.hideHighlight();
+  renderFeatures();
+}
+
+/** Read the feature library's inputs into its state. @param {Event} e */
+function featureInput(e) {
+  const t = /** @type {HTMLInputElement} */ (e.target);
+  const f = state.ft;
+  const num = (/** @type {number} */ d) => (isFinite(Number(t.value)) && t.value !== '' ? Number(t.value) : d);
+  const split = ['ft-axis', 'ft-at', 'ft-at-range', 'ft-joint', 'ft-fit', 'ft-pin', 'ft-stop', 'ft-edge', 'ft-hinge-pin', 'ft-part'];
+  switch (t.id) {
+    case 'ft-part': f.part = Number(t.value); f.at = null; f.point = null; break;
+    case 'ft-axis': f.axis = /** @type {'x' | 'y' | 'z'} */ (t.value); f.at = null; break;
+    case 'ft-at': case 'ft-at-range': f.at = Math.round(num(f.at ?? 0) * 10) / 10; break;
+    case 'ft-joint': f.joint = /** @type {any} */ (t.value); break;
+    case 'ft-fit': f.fit = /** @type {any} */ (t.value); break;
+    case 'ft-pin': f.pin = t.value; break;
+    case 'ft-stop': f.stop = t.checked; break;
+    case 'ft-edge': f.edge = t.value; break;
+    case 'ft-hinge-pin': f.hingePin = t.value; break;
+    case 'ft-kind': f.kind = /** @type {any} */ (t.value); break;
+    case 'ft-size': f.size = t.value; break;
+    case 'ft-often': f.often = /** @type {any} */ (t.value); f.winH = null; break;
+    case 'ft-hook': f.hook = Math.min(3, Math.max(0.4, num(f.hook))); f.winH = null; break;
+    case 'ft-thick': f.thick = Math.min(4, Math.max(0.8, num(f.thick))); break;
+    case 'ft-width': f.width = Math.min(30, Math.max(2, num(f.width))); f.winW = f.width; break;
+    case 'ft-flip': f.flip = t.checked; break;
+    case 'ft-win-w': f.winW = Math.min(30, Math.max(2, num(f.winW))); break;
+    case 'ft-win-h': f.winH = Math.min(20, Math.max(1, num(f.winH ?? 3))); break;
+    case 'ft-side': f.side = /** @type {any} */ (t.value); f.showMarker = true; break;
+    case 'ft-u': f.u = num(0.5); f.showMarker = true; break;
+    case 'ft-v': f.v = num(0.5); f.showMarker = true; break;
+    default: return;
+  }
+  if (split.includes(t.id)) {
+    f.showPlane = true;
+    f.showMarker = false;
+  } else if (!['ft-side', 'ft-u', 'ft-v'].includes(t.id)) f.showPlane = false;
+  renderFeatures();
+}
+
 // ---------- supports (fins and bed pads, from support-fins) ----------
 
 /** @param {number} i object */
@@ -1637,7 +2052,7 @@ function meshEdits() {
 function partAdds() {
   const m = /** @type {ModelData} */ (state.model);
   const pl = /** @type {Placement} */ (state.placement);
-  /** @type {import('../../mesh-kit/v0.7.1/src/threemf-package.js').PartAdd[]} */
+  /** @type {import('../../mesh-kit/v0.8.0/src/threemf-package.js').PartAdd[]} */
   const out = [];
   for (const [i, f] of state.fins) {
     const o = m.objects[i];
@@ -1870,6 +2285,10 @@ $('btn-pick').addEventListener('click', () => {
   renderOrientation();
 });
 viewer.onPick = (hit) => {
+  if (state.ft.picking) {
+    featurePicked(hit);
+    return;
+  }
   if (!state.picking || !hit || !state.placement) return;
   state.object = hit.object;
   pushUndo('set a face on the bed');
@@ -2015,6 +2434,21 @@ $('hw-list').addEventListener('click', (e) => {
   if (b && !state.busy) widenJoint5(Number(/** @type {HTMLElement} */ (b).dataset.hwWiden));
 });
 $('btn-hw-save').addEventListener('click', saveHardware);
+$('ft-section').addEventListener('change', featureInput);
+$('ft-section').addEventListener('input', (e) => {
+  const id = /** @type {HTMLElement} */ (e.target).id;
+  if (id === 'ft-at-range' || id === 'ft-u' || id === 'ft-v') featureInput(e);
+});
+$('btn-split').addEventListener('click', splitNow);
+$('btn-ft-add').addEventListener('click', addFeatureNow);
+$('btn-ft-pick').addEventListener('click', () => {
+  state.ft.picking = !state.ft.picking;
+  if (state.ft.picking) state.picking = false;
+  viewer.setPickCursor(state.ft.picking);
+  if (!state.ft.picking) viewer.hideHighlight();
+  renderFeatures();
+  if (state.ft.picking && viewer instanceof NoView) toast('This browser can’t show the 3D view, so place it with the side and sliders below.', 'warn');
+});
 $('btn-gap-check').addEventListener('click', checkGaps);
 /** @type {any} */ (viewer).onRotate = (/** @type {number} */ i, /** @type {number[]} */ rot) => {
   if (!state.placement) return;

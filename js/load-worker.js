@@ -2,9 +2,9 @@
  * Background loader: reads an STL or 3MF off the main thread and hands the
  * arrays back without copying them.
  */
-import { loadModel } from '../../mesh-kit/v0.7.1/src/model-loader.js';
-import { blobSource } from '../../mesh-kit/v0.7.1/src/byte-source.js';
-import { modelTransferables } from '../../mesh-kit/v0.7.1/src/model-data.js';
+import { loadModel } from '../../mesh-kit/v0.8.0/src/model-loader.js';
+import { blobSource } from '../../mesh-kit/v0.8.0/src/byte-source.js';
+import { modelTransferables } from '../../mesh-kit/v0.8.0/src/model-data.js';
 
 self.onmessage = async (/** @type {MessageEvent<{ file: File }>} */ e) => {
   const { file } = e.data;

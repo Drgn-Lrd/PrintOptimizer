@@ -178,3 +178,10 @@ body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow
 /* The shared Drgn_Lrd tools menu (from mesh-kit/site/nav.js) gets its own row above the brand. */
 .topbar > .site-nav { flex-basis: 100%; margin: -.35rem 0 -.25rem -.6rem; }
 .brand h1 .tool-pills { margin-left: .4rem; }
+
+/* feature library */
+.ft-warn { color: var(--warn); font-weight: 600; }
+label.check { display: flex; align-items: center; gap: .4rem; font-size: .85rem; }
+#ft-at-range, #ft-u, #ft-v { width: 100%; }
+#ft-joint-opts:empty, #ft-kind-opts:empty { display: none; }
+#ft-kind-opts { grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); }
