@@ -32,6 +32,6 @@ const re = /<script type="importmap" id="module-versions">[\s\S]*?<\/script>/;
 if (re.test(html)) html = html.replace(re, block);
 else html = html.replace(/(<script type="module" src="js\/app\.js[^"]*"><\/script>)/, `${block}\n$1`);
 // the entry script itself
-html = html.replace(/<script type="module" src="js\/app\.js[^"]*"><\/script>/, `<script type="module" src="${map['./js/app.js']}"></script>`);
+html = html.replace(/<script type="module" src="(?:\.\/)?js\/app\.js[^"]*"><\/script>/, `<script type="module" src="${map['./js/app.js']}"></script>`);
 writeFileSync(page, html);
 console.log(`Stamped ${files.length} modules.`);
