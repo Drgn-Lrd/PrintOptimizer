@@ -3,18 +3,18 @@
  * corners, long bridges and latch arms, each object checked as it sits on
  * the bed, and the fixes that go with them.
  */
-import { loadManifold } from '../../mesh-kit/v0.9.0/src/csg.js';
-import { checkObject, ownerOf, thickenSolid, cornerFiller, underCeiling, leadInCutter, rootCorner, armStrain } from '../../mesh-kit/v0.9.0/src/checks.js';
-import { LATCH_STRAIN } from '../../mesh-kit/v0.9.0/src/features.js';
+import { loadManifold } from '../../mesh-kit/v0.9.1/src/csg.js';
+import { checkObject, ownerOf, thickenSolid, cornerFiller, underCeiling, leadInCutter, rootCorner, armStrain } from '../../mesh-kit/v0.9.1/src/checks.js';
+import { LATCH_STRAIN } from '../../mesh-kit/v0.9.1/src/features.js';
 import { partInPrint, editInPrint } from './feature-work.js';
 
 export { underCeiling, rootCorner, ownerOf };
 
-/** @typedef {import('../../mesh-kit/v0.9.0/src/model-data.js').ModelData} ModelData */
-/** @typedef {import('../../mesh-kit/v0.9.0/src/checks.js').CheckResult} CheckResult */
-/** @typedef {import('../../mesh-kit/v0.9.0/src/checks.js').ThinSpot} ThinSpot */
-/** @typedef {import('../../mesh-kit/v0.9.0/src/checks.js').Corner} Corner */
-/** @typedef {import('../../mesh-kit/v0.9.0/src/checks.js').LatchArm} LatchArm */
+/** @typedef {import('../../mesh-kit/v0.9.1/src/model-data.js').ModelData} ModelData */
+/** @typedef {import('../../mesh-kit/v0.9.1/src/checks.js').CheckResult} CheckResult */
+/** @typedef {import('../../mesh-kit/v0.9.1/src/checks.js').ThinSpot} ThinSpot */
+/** @typedef {import('../../mesh-kit/v0.9.1/src/checks.js').Corner} Corner */
+/** @typedef {import('../../mesh-kit/v0.9.1/src/checks.js').LatchArm} LatchArm */
 
 /**
  * @typedef {object} ObjectChecks

@@ -3,17 +3,17 @@
  * a feature at a point on a face. Both work in print coordinates (the part
  * as it sits on the bed), so they're shaped for the way it prints.
  */
-import { editPart, withPart } from '../../mesh-kit/v0.9.0/src/csg.js';
-import { splitPart, addFeature, surfaceHit, sectionAt, latchSize, INSERTS, JOINTS, FEATURES } from '../../mesh-kit/v0.9.0/src/features.js';
-import { replacePart } from '../../mesh-kit/v0.9.0/src/model-edit.js';
-import { transformPositions, invert12 } from '../../mesh-kit/v0.9.0/src/transform.js';
+import { editPart, withPart } from '../../mesh-kit/v0.9.1/src/csg.js';
+import { splitPart, addFeature, surfaceHit, sectionAt, latchSize, INSERTS, JOINTS, FEATURES } from '../../mesh-kit/v0.9.1/src/features.js';
+import { replacePart } from '../../mesh-kit/v0.9.1/src/model-edit.js';
+import { transformPositions, invert12 } from '../../mesh-kit/v0.9.1/src/transform.js';
 import { partMesh } from './hole-work.js';
 
 export { latchSize, INSERTS, JOINTS, FEATURES };
 
-/** @typedef {import('../../mesh-kit/v0.9.0/src/model-data.js').ModelData} ModelData */
-/** @typedef {import('../../mesh-kit/v0.9.0/src/features.js').SplitOptions} SplitOptions */
-/** @typedef {import('../../mesh-kit/v0.9.0/src/features.js').FeatureOptions} FeatureOptions */
+/** @typedef {import('../../mesh-kit/v0.9.1/src/model-data.js').ModelData} ModelData */
+/** @typedef {import('../../mesh-kit/v0.9.1/src/features.js').SplitOptions} SplitOptions */
+/** @typedef {import('../../mesh-kit/v0.9.1/src/features.js').FeatureOptions} FeatureOptions */
 
 /**
  * One part's mesh as it sits on the bed.

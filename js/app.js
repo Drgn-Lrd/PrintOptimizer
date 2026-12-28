@@ -11,33 +11,33 @@ import { makeSampleWithHoles } from './sample.js';
 import { overhangColors, paintColors, plainColors, markFaces } from './colors.js';
 import { findAllHoles, holesInPart, upOf, tiltOf, holeStatus, matchingHoles, applyHoleFixes, sizeOptions, PURPOSES, SHAPE_INFO, leadInSize, findAllCounterbores, bridgeCounterbores, bottomEdges, chamferBottoms } from './hole-work.js';
 import { loadGaps, saveGaps, isTuned, FIT_FOR_PURPOSE, guessPin, findAllPins, jointsOn, widenHoles, chamferPins, freePins, closeParts, testPrint3mf, FITS, fitLabel, holeDiameterFor, gapLabel, gapsFromTest } from './fit-work.js';
-import { calibrationHoleGaps, RING_GAPS } from '../../mesh-kit/v0.9.0/src/fits.js';
+import { calibrationHoleGaps, RING_GAPS } from '../../mesh-kit/v0.9.1/src/fits.js';
 import { jointsOnPlate, jointForHole, choicesFor, hardwareCount, hardware3mf, recommendHardware, boltLength, CHOICES, METRIC, CLEARANCE as BOLT_CLEARANCE } from './hardware-work.js';
 import { splitInPrint, featureInPrint, pointOnSide, partBounds, partInPrint, cutFace, latchSize, INSERTS, SIDES } from './feature-work.js';
-import { wallThickness } from '../../mesh-kit/v0.9.0/src/features.js';
+import { wallThickness } from '../../mesh-kit/v0.9.1/src/features.js';
 import { checkInPrint, modelFaces, thickenPlan, thickenInPrint, roundInPrint, leadInInPrint, strainOf, underCeiling, rootCorner } from './check-work.js';
-import { partOfFace } from '../../mesh-kit/v0.9.0/src/model-data.js';
-import { analyzeOverhangs } from '../../mesh-kit/v0.9.0/src/overhang.js';
-import { suggestOrientations } from '../../mesh-kit/v0.9.0/src/orientation.js';
-import { buildVertexFaces, buildNeighbors } from '../../mesh-kit/v0.9.0/src/mesh-topology.js';
-import { writeStl } from '../../mesh-kit/v0.9.0/src/stl-writer.js';
-import { write3mf } from '../../mesh-kit/v0.9.0/src/threemf-writer.js';
-import { openPackage, writePackageWithTransforms } from '../../mesh-kit/v0.9.0/src/threemf-package.js';
-import { loadModel } from '../../mesh-kit/v0.9.0/src/model-loader.js';
-import { blobSource } from '../../mesh-kit/v0.9.0/src/byte-source.js';
-import { saveBlob } from '../../mesh-kit/v0.9.0/src/save-file.js';
-import { SUBDIV } from '../../mesh-kit/v0.9.0/src/model-data.js';
-import { plateShift } from '../../mesh-kit/v0.9.0/src/plates.js';
-import { mul12, translation12, invert12, transformPositions, rotationBetween, apply12 } from '../../mesh-kit/v0.9.0/src/transform.js';
-import { weldSoup } from '../../mesh-kit/v0.9.0/src/threemf-package.js';
+import { partOfFace } from '../../mesh-kit/v0.9.1/src/model-data.js';
+import { analyzeOverhangs } from '../../mesh-kit/v0.9.1/src/overhang.js';
+import { suggestOrientations } from '../../mesh-kit/v0.9.1/src/orientation.js';
+import { buildVertexFaces, buildNeighbors } from '../../mesh-kit/v0.9.1/src/mesh-topology.js';
+import { writeStl } from '../../mesh-kit/v0.9.1/src/stl-writer.js';
+import { write3mf } from '../../mesh-kit/v0.9.1/src/threemf-writer.js';
+import { openPackage, writePackageWithTransforms } from '../../mesh-kit/v0.9.1/src/threemf-package.js';
+import { loadModel } from '../../mesh-kit/v0.9.1/src/model-loader.js';
+import { blobSource } from '../../mesh-kit/v0.9.1/src/byte-source.js';
+import { saveBlob } from '../../mesh-kit/v0.9.1/src/save-file.js';
+import { SUBDIV } from '../../mesh-kit/v0.9.1/src/model-data.js';
+import { plateShift } from '../../mesh-kit/v0.9.1/src/plates.js';
+import { mul12, translation12, invert12, transformPositions, rotationBetween, apply12 } from '../../mesh-kit/v0.9.1/src/transform.js';
+import { weldSoup } from '../../mesh-kit/v0.9.1/src/threemf-package.js';
 
-/** @typedef {import('../../mesh-kit/v0.9.0/src/model-data.js').ModelData} ModelData */
-/** @typedef {import('../../mesh-kit/v0.9.0/src/overhang.js').OverhangResult} OverhangResult */
-/** @typedef {import('../../mesh-kit/v0.9.0/src/orientation.js').OrientationCandidate} OrientationCandidate */
+/** @typedef {import('../../mesh-kit/v0.9.1/src/model-data.js').ModelData} ModelData */
+/** @typedef {import('../../mesh-kit/v0.9.1/src/overhang.js').OverhangResult} OverhangResult */
+/** @typedef {import('../../mesh-kit/v0.9.1/src/orientation.js').OrientationCandidate} OrientationCandidate */
 /** @typedef {import('./hole-work.js').FoundHole} FoundHole */
 /** @typedef {import('./hole-work.js').FixShape} FixShape */
 
-export const VERSION = '0.8.0';
+export const VERSION = '0.8.1';
 
 /**
  * @typedef {object} PlateView
@@ -134,13 +134,13 @@ function newFeatureState() {
     axis: /** @type {'x' | 'y' | 'z'} */ ('z'),
     /** @type {number | null} */
     at: null,
-    joint: /** @type {import('../../mesh-kit/v0.9.0/src/features.js').JointKind} */ ('pins'),
+    joint: /** @type {import('../../mesh-kit/v0.9.1/src/features.js').JointKind} */ ('pins'),
     fit: /** @type {'press' | 'snug' | 'slide'} */ ('snug'),
     pin: 'auto',
     stop: true,
     edge: '+y',
     hingePin: '1.75',
-    kind: /** @type {import('../../mesh-kit/v0.9.0/src/features.js').FeatureKind} */ ('latch'),
+    kind: /** @type {import('../../mesh-kit/v0.9.1/src/features.js').FeatureKind} */ ('latch'),
     size: 'M3',
     often: /** @type {'once' | 'sometimes' | 'often'} */ ('sometimes'),
     hook: 1,
@@ -1802,7 +1802,7 @@ const JOINT_NOTES = /** @type {Record<string, string>} */ ({
 /** The split settings as splitPart takes them. */
 function splitOptions() {
   const f = state.ft;
-  /** @type {import('../../mesh-kit/v0.9.0/src/features.js').SplitOptions} */
+  /** @type {import('../../mesh-kit/v0.9.1/src/features.js').SplitOptions} */
   const o = { axis: f.axis, at: /** @type {number} */ (f.at), joint: f.joint, gaps: gaps(), fit: f.fit, stop: f.stop };
   if ((f.joint === 'pins' || f.joint === 'pegs') && f.pin !== 'auto') o.pin = Number(f.pin);
   if (f.joint === 'hinge') {
@@ -2405,7 +2405,7 @@ function meshEdits() {
 function partAdds() {
   const m = /** @type {ModelData} */ (state.model);
   const pl = /** @type {Placement} */ (state.placement);
-  /** @type {import('../../mesh-kit/v0.9.0/src/threemf-package.js').PartAdd[]} */
+  /** @type {import('../../mesh-kit/v0.9.1/src/threemf-package.js').PartAdd[]} */
   const out = [];
   for (const [i, f] of state.fins) {
     const o = m.objects[i];

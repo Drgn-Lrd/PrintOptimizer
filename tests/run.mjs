@@ -2,23 +2,23 @@
  * PrintOptimizer tests (the parts that don't need a browser). Run with:
  *   node tests/run.mjs
  */
-import { blobSource } from '../../mesh-kit/v0.9.0/src/byte-source.js';
-import { loadModel } from '../../mesh-kit/v0.9.0/src/model-loader.js';
-import { writeStl } from '../../mesh-kit/v0.9.0/src/stl-writer.js';
-import { openPackage, writePackageWithTransforms } from '../../mesh-kit/v0.9.0/src/threemf-package.js';
-import { write3mf } from '../../mesh-kit/v0.9.0/src/threemf-writer.js';
-import { analyzeOverhangs } from '../../mesh-kit/v0.9.0/src/overhang.js';
+import { blobSource } from '../../mesh-kit/v0.9.1/src/byte-source.js';
+import { loadModel } from '../../mesh-kit/v0.9.1/src/model-loader.js';
+import { writeStl } from '../../mesh-kit/v0.9.1/src/stl-writer.js';
+import { openPackage, writePackageWithTransforms } from '../../mesh-kit/v0.9.1/src/threemf-package.js';
+import { write3mf } from '../../mesh-kit/v0.9.1/src/threemf-writer.js';
+import { analyzeOverhangs } from '../../mesh-kit/v0.9.1/src/overhang.js';
 import { Placement } from '../js/placement.js';
 import { makeSample } from '../js/sample.js';
 import { boxMesh, orcaStyle3mf, twoPlate3mf } from './fixtures.js';
-import { plateShift } from '../../mesh-kit/v0.9.0/src/plates.js';
+import { plateShift } from '../../mesh-kit/v0.9.1/src/plates.js';
 import { makeSampleWithHoles } from '../js/sample.js';
 import { findAllHoles, upOf, holeStatus, applyHoleFixes, matchingHoles, sizeOptions, bottomEdges, chamferBottoms, leadInSize } from '../js/hole-work.js';
-import { invert12, transformPositions, mul12 } from '../../mesh-kit/v0.9.0/src/transform.js';
+import { invert12, transformPositions, mul12 } from '../../mesh-kit/v0.9.1/src/transform.js';
 import { buildFinsFor, strengthVerdict, strongestPose } from '../js/fin-work.js';
-import { weldSoup } from '../../mesh-kit/v0.9.0/src/threemf-package.js';
+import { weldSoup } from '../../mesh-kit/v0.9.1/src/threemf-package.js';
 import { findAllPins, jointsOn, widenHoles, closeParts, testPrint3mf, loadGaps, freePins } from '../js/fit-work.js';
-import { loadManifold } from '../../mesh-kit/v0.9.0/src/csg.js';
+import { loadManifold } from '../../mesh-kit/v0.9.1/src/csg.js';
 import { jointsOnPlate, jointForHole, choicesFor, hardwareCount, hardware3mf, boltLength } from '../js/hardware-work.js';
 globalThis.localStorage ??= /** @type {any} */ ({ getItem: () => null, setItem() {} });
 
@@ -337,7 +337,7 @@ await test('milestone 6: a bolt joint through two parts gets a printed bolt and 
 
 await test('milestone 7: split the sample with pins and add a latch, with paint kept and undo-ready copies', async () => {
   const { splitInPrint, featureInPrint, pointOnSide, partBounds, cutFace } = await import('../js/feature-work.js');
-  const { DEFAULT_GAPS } = await import('../../mesh-kit/v0.9.0/src/fits.js');
+  const { DEFAULT_GAPS } = await import('../../mesh-kit/v0.9.1/src/fits.js');
   const model = await makeSampleWithHoles();
   const pl = new Placement(model, { bedX: 270, bedY: 270 });
   const mat = pl.mats[0];

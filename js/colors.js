@@ -3,11 +3,11 @@
  * filament paint, and plain. Theme colors come from the CSS variables, so
  * the view follows light and dark mode.
  */
-import { SUBDIV, buildFaceDefaults } from '../../mesh-kit/v0.9.0/src/model-data.js';
-import { decodePaint, collectStates } from '../../mesh-kit/v0.9.0/src/paint-codec.js';
-import { OVERHANG } from '../../mesh-kit/v0.9.0/src/overhang.js';
+import { SUBDIV, buildFaceDefaults } from '../../mesh-kit/v0.9.1/src/model-data.js';
+import { decodePaint, collectStates } from '../../mesh-kit/v0.9.1/src/paint-codec.js';
+import { OVERHANG } from '../../mesh-kit/v0.9.1/src/overhang.js';
 
-/** @typedef {import('../../mesh-kit/v0.9.0/src/model-data.js').ModelData} ModelData */
+/** @typedef {import('../../mesh-kit/v0.9.1/src/model-data.js').ModelData} ModelData */
 
 /** Used when a file carries no filament colors of its own. */
 export const FALLBACK_FILAMENTS = ['#D8D2C4', '#A24E33', '#426A2F', '#E3B25E', '#66717A', '#2B2418', '#F4EFE4', '#8F5A12'];
